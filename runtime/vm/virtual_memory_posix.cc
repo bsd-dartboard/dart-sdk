@@ -4,7 +4,7 @@
 
 #include "vm/globals.h"
 #if defined(DART_HOST_OS_ANDROID) || defined(DART_HOST_OS_LINUX) ||            \
-    defined(DART_HOST_OS_MACOS)
+    defined(DART_HOST_OS_BSD) || defined(DART_HOST_OS_MACOS)
 
 #include "vm/virtual_memory.h"
 
@@ -18,6 +18,15 @@
 #if defined(DART_HOST_OS_ANDROID) || defined(DART_HOST_OS_LINUX)
 #include <sys/prctl.h>
 #include <sys/sysinfo.h>
+#endif
+
+#if defined(DART_HOST_OS_BSD)
+#include <sys/sysctl.h>
+#endif
+
+#if defined(DART_HOST_OS_FREEBSD)
+// FreeBSD removed MAP_NORESERVE; its mappings never reserve swap up front.
+#define MAP_NORESERVE 0
 #endif
 
 #if defined(DART_HOST_OS_MACOS)
@@ -60,7 +69,7 @@ namespace dart {
 
 DECLARE_FLAG(bool, write_protect_code);
 
-#if defined(DART_TARGET_OS_LINUX)
+#if defined(DART_TARGET_OS_LINUX) || defined(DART_TARGET_OS_FREEBSD)
 DECLARE_FLAG(bool, generate_perf_events_symbols);
 DECLARE_FLAG(bool, generate_perf_jitdump);
 #endif
@@ -237,6 +246,15 @@ size_t VirtualMemory::QueryJobMemoryLimit() {
   limit = Utils::Minimum(limit, CGroupLimit());
 
   return limit;
+#elif defined(DART_HOST_OS_BSD)
+  // The BSDs have no cgroups; use the physical memory.
+  int name[2] = {CTL_HW, HW_PHYSMEM};
+  unsigned long physmem = 0;
+  size_t len = sizeof(physmem);
+  if (sysctl(name, 2, &physmem, &len, nullptr, 0) == 0) {
+    return physmem;
+  }
+  return SIZE_MAX;
 #endif
 }
 
@@ -949,5 +967,5 @@ bool VirtualMemory::DuplicateRX(VirtualMemory* target) {
 
 }  // namespace dart
 
-#endif  // defined(DART_HOST_OS_ANDROID) || defined(DART_HOST_OS_LINUX) ||     \
-        // defined(DART_HOST_OS_MACOS)
+#endif  // defined(DART_HOST_OS_ANDROID) || defined(DART_HOST_OS_LINUX) ||
+        // defined(DART_HOST_OS_BSD) || defined(DART_HOST_OS_MACOS)

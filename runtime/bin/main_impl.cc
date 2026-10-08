@@ -73,7 +73,8 @@ static bool kernel_isolate_is_running = false;
 
 static Dart_Isolate main_isolate = nullptr;
 
-#if defined(DART_PRECOMPILED_RUNTIME) && defined(DART_HOST_OS_LINUX)
+#if defined(DART_PRECOMPILED_RUNTIME) &&                                       \
+    (defined(DART_HOST_OS_LINUX) || defined(DART_HOST_OS_BSD))
 static constexpr uint32_t kCliBundleNoteType = 0x44434c49;  // 'DCLI'
 static constexpr size_t kCliBundleFallbackCapacity = 512;
 
@@ -198,7 +199,8 @@ static CStringUniquePtr ResolveCliSnapshotPathOrExit(
   UNREACHABLE();
   return CStringUniquePtr();
 }
-#endif  // defined(DART_PRECOMPILED_RUNTIME) && defined(DART_HOST_OS_LINUX)
+#endif  // defined(DART_PRECOMPILED_RUNTIME) &&
+        // (defined(DART_HOST_OS_LINUX) || defined(DART_HOST_OS_BSD))
 
 #define SAVE_ERROR_AND_EXIT(result)                                            \
   *error = Utils::StrDup(Dart_GetError(result));                               \
@@ -1062,7 +1064,7 @@ static Dart_Isolate CreateIsolateGroupAndSetup(const char* script_uri,
   }
 
   bool dontneed_safe = true;
-#if defined(DART_HOST_OS_LINUX)
+#if defined(DART_HOST_OS_LINUX) || defined(DART_HOST_OS_BSD)
   // This would also be true in Linux, except that Google3 overrides the default
   // ELF interpreter to one that apparently doesn't create proper mappings.
   dontneed_safe = false;
@@ -1206,7 +1208,7 @@ void RunMainIsolate(const char* script_name,
   Dart_IsolateFlagsInitialize(&flags);
   flags.is_system_isolate = Options::mark_main_isolate_as_system_isolate();
   bool dontneed_safe = true;
-#if defined(DART_HOST_OS_LINUX)
+#if defined(DART_HOST_OS_LINUX) || defined(DART_HOST_OS_BSD)
   // This would also be true in Linux, except that Google3 overrides the default
   // ELF interpreter to one that apparently doesn't create proper mappings.
   dontneed_safe = false;
@@ -1442,7 +1444,7 @@ void main(int argc, char** argv) {
       prepare_app_snapshot();
     }
 
-#if defined(DART_HOST_OS_LINUX)
+#if defined(DART_HOST_OS_LINUX) || defined(DART_HOST_OS_BSD)
     if (app_snapshot == nullptr) {
       const CliBundleNote* note = GetCliBundleNote();
       if (note->enabled != 0) {
@@ -1458,7 +1460,7 @@ void main(int argc, char** argv) {
         prepare_app_snapshot();
       }
     }
-#endif  // defined(DART_HOST_OS_LINUX)
+#endif  // defined(DART_HOST_OS_LINUX) || defined(DART_HOST_OS_BSD)
   }
 #endif
 
