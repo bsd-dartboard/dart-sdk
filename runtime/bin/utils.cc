@@ -21,5 +21,15 @@ void FUNCTION_NAME(OSError_inProgressErrorCode)(Dart_NativeArguments args) {
   Dart_SetIntegerReturnValue(args, EINPROGRESS);
 }
 
+void FUNCTION_NAME(OSError_connectionResetErrorCode)(
+    Dart_NativeArguments args) {
+#if defined(DART_HOST_OS_WINDOWS)
+  // Socket errors on Windows come from WSAGetLastError().
+  Dart_SetIntegerReturnValue(args, WSAECONNRESET);
+#else
+  Dart_SetIntegerReturnValue(args, ECONNRESET);
+#endif
+}
+
 }  // namespace bin
 }  // namespace dart

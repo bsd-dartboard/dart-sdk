@@ -482,6 +482,10 @@ base class _NativeSocketNativeWrapper extends NativeFieldWrapperClass1 {}
 @pragma("vm:external-name", "OSError_inProgressErrorCode")
 external int get _inProgressErrorCode;
 
+/// Returns error code that corresponds to ECONNRESET OS error.
+@pragma("vm:external-name", "OSError_connectionResetErrorCode")
+external int get _connectionResetErrorCode;
+
 // The _NativeSocket class encapsulates an OS socket.
 base class _NativeSocket extends _NativeSocketNativeWrapper
     with _ServiceObject {
@@ -1981,7 +1985,12 @@ base class _NativeSocket extends _NativeSocketNativeWrapper
 
   bool setOption(SocketOption option, value) {
     _ensureNotClosingOrClosed();
-    _nativeSetOption(option._value, address.type._value, value);
+    try {
+      _nativeSetOption(option._value, address.type._value, value);
+    } on OSError catch (e) {
+      _throwClosedOnConnectionReset(e);
+      rethrow;
+    }
     return true;
   }
 
@@ -1993,7 +2002,23 @@ base class _NativeSocket extends _NativeSocketNativeWrapper
 
   void setRawOption(RawSocketOption option) {
     _ensureNotClosingOrClosed();
-    _nativeSetRawOption(option.level, option.option, option.value);
+    try {
+      _nativeSetRawOption(option.level, option.option, option.value);
+    } on OSError catch (e) {
+      _throwClosedOnConnectionReset(e);
+      rethrow;
+    }
+  }
+
+  // Some systems, FreeBSD for one, fail socket options with ECONNRESET once
+  // the peer has reset the connection, even before the event handler has
+  // reported the reset. Report that like setting an option on a socket that
+  // has already been closed. The socket isn't marked closed here: the reset
+  // still arrives as an event and closes it as usual.
+  void _throwClosedOnConnectionReset(OSError e) {
+    if (e.errorCode == _connectionResetErrorCode) {
+      throw const SocketException.closed();
+    }
   }
 
   InternetAddress? multicastAddress(
