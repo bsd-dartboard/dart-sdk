@@ -227,7 +227,7 @@ class ProcessInfo {
 }
 
 List<ProcessInfo> _getProcessInfoMacOS({bool elideFilePaths = true}) {
-  var result = Process.runSync('ps', ['-eo', 'rss,pcpu,etime,args']);
+  var result = Process.runSync('ps', ['-Ao', 'rss,pcpu,etime,args']);
   if (result.exitCode != 0) {
     return const [];
   }
@@ -250,7 +250,10 @@ List<ProcessInfo> _getProcessInfoMacOS({bool elideFilePaths = true}) {
 }
 
 List<ProcessInfo> _getProcessInfoLinux({bool elideFilePaths = true}) {
-  var result = Process.runSync('ps', ['-eo', 'rss,pcpu,etime,args']);
+  // -A, not -e: POSIX defines both as all processes, but on FreeBSD -e adds
+  // each process's environment, and only processes with a terminal are
+  // listed.
+  var result = Process.runSync('ps', ['-Ao', 'rss,pcpu,etime,args']);
   if (result.exitCode != 0) {
     return const [];
   }
