@@ -61,9 +61,13 @@ class _PosixProcessProfiler extends ProcessProfiler {
   Future<UsageInfo?> getProcessUsage(int processId) {
     try {
       // Execution time is typically 2-4ms.
+      // One -o per column: FreeBSD reads '%cpu=,rss=' as one column with
+      // the header ',rss='.
       var future = Process.run('ps', [
         '-o',
-        '%cpu=,rss=',
+        '%cpu=',
+        '-o',
+        'rss=',
         processId.toString(),
       ]);
       return future.then((ProcessResult result) {
