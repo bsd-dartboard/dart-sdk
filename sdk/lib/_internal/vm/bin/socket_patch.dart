@@ -1093,7 +1093,7 @@ base class _NativeSocket extends _NativeSocketNativeWrapper
           final osError = socket._nativeGetError();
           if (osError != null) {
             socket.close();
-            error ??= osError;
+            error ??= createError(osError, "Connection failed", address, port);
             connectNext();
             return;
           }
