@@ -1,8 +1,8 @@
-# Tests that fail on FreeBSD with this series, from the full run of
+# Tests that fail on FreeBSD with this series, from CI run 46740476060 of
 # vm standalone ffi lib corelib language on FreeBSD 15.1 amd64 (release,
-# vm/dartk, 2026-11-30, main 6ab967b81c8): 12,786 passed, 64 failed. Every
-# one of them also fails on unmodified Linux in the same configuration.
-# The CI workflow reports failures that are not in this list as new.
+# vm/dartk, 2026-12-01, main 3fc028753e3): 12,792 passed, 67 failed. These 65
+# also fail on unmodified Linux in the same configuration; the other two are
+# in flaky.txt. The CI workflow reports failures not in either list as new.
 corelib/string_case_test/01
 corelib/unicode_test
 language/async/return_throw_test
@@ -20,6 +20,7 @@ language/variance/variance_in_subtyping_test
 language/variance/variance_inout_subtyping_test
 language/variance/variance_mixin_class_test
 language/variance/variance_out_method_test
+language/variance/variance_subtyping_in_pre_feature_test
 lib/mirrors/class_mirror_location_test
 lib/mirrors/generic_function_typedef_test
 lib/mirrors/generic_mixin_applications_test

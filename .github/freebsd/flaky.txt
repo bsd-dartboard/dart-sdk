@@ -16,3 +16,8 @@ standalone/io/socket_many_connections_test
 # marks Slow on asan and the simulators. Timed out (30 s) once in four full
 # CI runs; passes on the 16-CPU machine.
 ffi/many_listener_callbacks_test/2
+
+# New upstream in 8ce0beeaeef: 1,000 iterations with at least 6 ms of sleeps
+# each (upstream skips it on Windows as too slow). On the CI VM it timed out
+# at 30 s around iteration 960.
+standalone/io/regress_b_524683625_test
