@@ -89,12 +89,14 @@ jobs:
         timeout-minutes: 20
         uses: vmactions/freebsd-vm@v1.6.0
         with:
-          release: "15.1"
+          # ZFS root, like the machines the FreeBSD results come from.
+          release: "15.1-zfs"
           usesh: true
           sync: nfs
           mem: 13312
+          # Several standalone/io tests run bash scripts.
           prepare: |
-            pkg install -y gn ninja python3 git
+            pkg install -y gn ninja python3 git bash
           run: |
             set -eu
             # tools/make_version.py runs git in the checkout, which the NFS
@@ -102,6 +104,11 @@ jobs:
             git config --global --add safe.directory '*'
             echo "cpus: $(sysctl -n hw.ncpu), memory: $(sysctl -n hw.physmem)"
             freebsd-version -ku
+            # The environment, for telling CI-only test failures apart.
+            mount
+            df -h / /tmp
+            zfs get -H -o name,property,value atime 2>/dev/null || true
+            sysctl kern.ipc.soacceptqueue kern.ipc.somaxconn vfs.ufs 2>/dev/null || true
 
       # The steps below run in the VM, in the shared workspace.
       - name: Build the SDK
