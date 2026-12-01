@@ -1,4 +1,5 @@
-# Build and test this branch on FreeBSD 15.1 (amd64).
+# Build and test this branch on FreeBSD 15.1 (amd64): on every push as it
+# is, and daily applied to the tip of dart-lang/sdk main.
 #
 # The checkout runs on the Linux runner (gclient has no FreeBSD cipd
 # client). The build and tests run in a FreeBSD VM (vmactions/freebsd-vm):
@@ -13,20 +14,32 @@ name: FreeBSD
 on:
   push:
     branches: [freebsd/ci]
+  # Daily, on the series applied to that day's upstream main (see "Apply
+  # the series to upstream main"). Scheduled runs use the default branch,
+  # which on this fork is freebsd/ci.
+  schedule:
+    - cron: "17 5 * * *"
   workflow_dispatch:
     inputs:
       suites:
         description: Test suites (test.py selectors)
         default: vm standalone ffi lib corelib language
+      onto_main:
+        description: Apply the series to current upstream main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: freebsd-${{ github.ref }}
+  group: freebsd-${{ github.ref }}-${{ (github.event_name == 'schedule' || inputs.onto_main) && 'main' || 'branch' }}
   cancel-in-progress: true
 
 env:
+  # The upstream commit the series is based on.
+  SERIES_BASE: 6ab967b81c8b0b6dcef242846a8e4081848491c3
+  ONTO_MAIN: ${{ (github.event_name == 'schedule' || inputs.onto_main) && 'true' || 'false' }}
   DEPOT_TOOLS_REV: 071d5b9d91e06cb2a9c9ce926d6ee666df185b49
   BOOTSTRAP_VERSION: 3.15.0-40.0.dev
   BOOTSTRAP_URL: https://github.com/pattems/dart-sdk/releases/download/freebsd-ci-bootstrap-3.15.0-40.0.dev/dart-sdk-3.15.0-40.0.dev-freebsd15-amd64.tar.xz
@@ -50,6 +63,34 @@ jobs:
         with:
           path: sdk
           fetch-depth: 1
+
+      # The series (everything between SERIES_BASE and this branch, the CI
+      # files included) as one diff, applied with a 3-way merge to the tip
+      # of dart-lang/sdk main. A conflict fails the run here.
+      - name: Apply the series to upstream main
+        if: env.ONTO_MAIN == 'true'
+        run: |
+          set -eu
+          cd sdk
+          git fetch -q --depth 1 origin "$SERIES_BASE"
+          git diff --binary "$SERIES_BASE" HEAD > "$RUNNER_TEMP/series.diff"
+          git fetch -q --depth 1 https://github.com/dart-lang/sdk.git main
+          git checkout -q FETCH_HEAD
+          main=$(git log -1 --format='%h %cs %s')
+          if ! git apply --3way --whitespace=nowarn "$RUNNER_TEMP/series.diff" > "$RUNNER_TEMP/apply.log" 2>&1; then
+            {
+              echo "## FreeBSD 15.1 amd64"
+              echo
+              echo "The series doesn't apply to upstream main ($main). Conflicts:"
+              echo '```'
+              git diff --name-only --diff-filter=U
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -v '^Falling back' "$RUNNER_TEMP/apply.log" | grep -v 'cleanly\.$' || true
+            exit 1
+          fi
+          echo "upstream main: $main"
+          echo "upstream main: $main" >> "$RUNNER_TEMP/timings.txt"
 
       # Step limits: a hang stops at its own step instead of using up the
       # job's 6 hours. Run 46554223520 (2026-12-01) is the baseline:
