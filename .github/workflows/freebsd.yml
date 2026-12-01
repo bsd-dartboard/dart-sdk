@@ -81,7 +81,7 @@ jobs:
           tar -xJf "$RUNNER_TEMP/host-sdk.tar.xz" -C sdk/tools/sdks
           grep -m1 . sdk/tools/sdks/dart-sdk/version
 
-      - name: Build and test on FreeBSD
+      - name: Start the FreeBSD VM
         uses: vmactions/freebsd-vm@v1.6.0
         with:
           release: "15.1"
@@ -96,60 +96,76 @@ jobs:
             # mount shows as owned by the runner's user, not root.
             git config --global --add safe.directory '*'
             echo "cpus: $(sysctl -n hw.ncpu), memory: $(sysctl -n hw.physmem)"
-            cd sdk
-            mkdir -p out/ReleaseX64
-            cat > out/ReleaseX64/args.gn <<'EOF'
-            target_os = "freebsd"
-            host_cpu = "x64"
-            target_cpu = "x64"
-            dart_target_arch = "x64"
-            dart_use_compressed_pointers = false
-            dart_use_crashpad = false
-            dart_snapshot_kind = "app-jit"
-            is_debug = false
-            is_release = true
-            is_product = false
-            dart_debug = false
-            dart_runtime_mode = "develop"
-            is_clang = true
-            use_rbe = false
-            verify_sdk_hash = false
-            dart_version_git_info = false
-            EOF
-            t0=$(date +%s)
-            gn gen out/ReleaseX64
-            # ninja's output goes to build.log; print its progress every
-            # 5 minutes so a stall shows up in the job log.
-            ninja -C out/ReleaseX64 create_sdk runtime run_vm_tests > ../build.log 2>&1 &
-            pid=$!
-            n=0
-            while kill -0 $pid 2>/dev/null; do
-              sleep 15
-              n=$((n + 1))
-              if [ $((n % 20)) -eq 0 ] && kill -0 $pid 2>/dev/null; then
-                step=$(tail -n 200 ../build.log | grep -o '^\[[0-9]*/[0-9]*\]' | tail -1)
-                echo "$(date -u +%H:%M) ninja ${step:-starting} after $(( ($(date +%s) - t0) / 60 )) min"
-              fi
-            done
-            wait $pid || { tail -50 ../build.log; exit 1; }
-            echo "build: $(( $(date +%s) - t0 ))s"
+            freebsd-version -ku
 
-            D=$PWD/out/ReleaseX64/dart-sdk/bin/dart
-            $D --version
-            mkdir -p ../smoke
-            echo 'void main() => print("hello from FreeBSD");' > ../smoke/hello.dart
-            $D run ../smoke/hello.dart
-            $D compile exe ../smoke/hello.dart -o ../smoke/hello
-            ../smoke/hello
+      # The steps below run in the VM, in the shared workspace.
+      - name: Build the SDK
+        shell: freebsd {0}
+        run: |
+          set -eu
+          cd sdk
+          mkdir -p out/ReleaseX64
+          cat > out/ReleaseX64/args.gn <<'EOF'
+          target_os = "freebsd"
+          host_cpu = "x64"
+          target_cpu = "x64"
+          dart_target_arch = "x64"
+          dart_use_compressed_pointers = false
+          dart_use_crashpad = false
+          dart_snapshot_kind = "app-jit"
+          is_debug = false
+          is_release = true
+          is_product = false
+          dart_debug = false
+          dart_runtime_mode = "develop"
+          is_clang = true
+          use_rbe = false
+          verify_sdk_hash = false
+          dart_version_git_info = false
+          EOF
+          t0=$(date +%s)
+          gn gen out/ReleaseX64
+          # ninja's output goes to build.log; print its progress every
+          # 5 minutes so a stall shows up in the job log.
+          ninja -C out/ReleaseX64 create_sdk runtime run_vm_tests > ../build.log 2>&1 &
+          pid=$!
+          n=0
+          while kill -0 $pid 2>/dev/null; do
+            sleep 15
+            n=$((n + 1))
+            if [ $((n % 20)) -eq 0 ] && kill -0 $pid 2>/dev/null; then
+              step=$(tail -n 200 ../build.log | grep -o '^\[[0-9]*/[0-9]*\]' | tail -1)
+              echo "$(date -u +%H:%M) ninja ${step:-starting} after $(( ($(date +%s) - t0) / 60 )) min"
+            fi
+          done
+          wait $pid || { tail -50 ../build.log; exit 1; }
+          echo "build: $(( $(date +%s) - t0 ))s"
 
-            t0=$(date +%s)
-            ulimit -s 8192
-            python3 tools/test.py -m release -a x64 -r vm -c dartk --no-build \
-                -p line -j "$(sysctl -n hw.ncpu)" standalone/io ffi \
-                > ../test.log 2>&1 || true
-            echo "tests: $(( $(date +%s) - t0 ))s"
-            grep '^===' ../test.log
-            grep '^Done.*: fail' ../test.log || true
+      - name: Smoke test (JIT and AOT)
+        shell: freebsd {0}
+        run: |
+          set -eu
+          D=$PWD/sdk/out/ReleaseX64/dart-sdk/bin/dart
+          $D --version
+          mkdir -p smoke
+          echo 'void main() => print("hello from FreeBSD");' > smoke/hello.dart
+          $D run smoke/hello.dart
+          $D compile exe smoke/hello.dart -o smoke/hello
+          smoke/hello
+
+      - name: Test standalone/io and ffi
+        shell: freebsd {0}
+        run: |
+          set -eu
+          cd sdk
+          t0=$(date +%s)
+          ulimit -s 8192
+          python3 tools/test.py -m release -a x64 -r vm -c dartk --no-build \
+              -p line -j "$(sysctl -n hw.ncpu)" standalone/io ffi \
+              > ../test.log 2>&1 || true
+          echo "tests: $(( $(date +%s) - t0 ))s"
+          grep '^===' ../test.log
+          grep '^Done.*: fail' ../test.log || true
 
       - name: Disk usage
         if: always()
