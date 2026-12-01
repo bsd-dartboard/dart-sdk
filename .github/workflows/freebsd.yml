@@ -200,7 +200,10 @@ jobs:
       # changed on the runner (nothing, here), then runs in the VM's copy.
       - name: Build the SDK
         id: build
-        timeout-minutes: 150
+        # A build with a cold compiler cache (after an upstream rebase) took
+        # 136 minutes and more on slow runners. 210 still leaves the tests
+        # room inside the job's 6 hours.
+        timeout-minutes: 210
         shell: freebsd {0}
         run: |
           set -eu
