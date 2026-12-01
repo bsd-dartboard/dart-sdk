@@ -11,3 +11,8 @@ standalone/io/file_system_watcher_test
 # (kern.ipc.soacceptqueue; Linux's default is 4096). The slower VM doesn't
 # accept them fast enough, and some get ECONNRESET.
 standalone/io/socket_many_connections_test
+
+# The --use-slow-path --stacktrace-every=100 variant, which upstream already
+# marks Slow on asan and the simulators. Timed out (30 s) once in four full
+# CI runs; passes on the 16-CPU machine.
+ffi/many_listener_callbacks_test/2
