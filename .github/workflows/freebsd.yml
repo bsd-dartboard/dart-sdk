@@ -104,6 +104,15 @@ jobs:
               third_party/jsc third_party/browsers third_party/gcloud)
           du -sh sdk
 
+      # ccache's directory, from the newest earlier run. It is part of the
+      # workspace, so the start of the VM copies it in with the sources.
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ccache
+          key: freebsd-x64-ccache-${{ github.run_id }}
+          restore-keys: freebsd-x64-ccache-
+
       - name: Start the FreeBSD VM
         timeout-minutes: 30
         uses: vmactions/freebsd-vm@v1.6.0
@@ -119,7 +128,7 @@ jobs:
           mem: 13312
           # Several standalone/io tests run bash scripts.
           prepare: |
-            pkg install -y gn ninja python3 git bash
+            pkg install -y gn ninja python3 git bash ccache4
           run: |
             set -eu
             # tools/make_version.py runs git in the checkout, which rsync
@@ -133,14 +142,23 @@ jobs:
             zfs get -H -o name,property,value atime 2>/dev/null || true
             sysctl kern.ipc.soacceptqueue kern.ipc.somaxconn
             du -sh sdk
+            # use_ccache runs "ccache <compiler>"; fail here, not mid-build.
+            ccache --version | head -1
 
       # The steps below run in the VM. Each one first copies over what
       # changed on the runner (nothing, here), then runs in the VM's copy.
       - name: Build the SDK
+        id: build
         timeout-minutes: 150
         shell: freebsd {0}
         run: |
           set -eu
+          # The compiler cache (use_ccache below). The workspace path is the
+          # same in every run, so cached results match across runs.
+          export CCACHE_DIR=$PWD/ccache CCACHE_BASEDIR=$PWD CCACHE_MAXSIZE=6G
+          mkdir -p "$CCACHE_DIR"
+          ccache -z > /dev/null
+          echo "ccache: $(du -sh "$CCACHE_DIR" | cut -f1) restored"
           cd sdk
           mkdir -p out/ReleaseX64
           cat > out/ReleaseX64/args.gn <<'EOF'
@@ -160,6 +178,7 @@ jobs:
           use_rbe = false
           verify_sdk_hash = false
           dart_version_git_info = false
+          use_ccache = true
           EOF
           t0=$(date +%s)
           gn gen out/ReleaseX64
@@ -180,6 +199,27 @@ jobs:
           echo "build: $(( $(date +%s) - t0 ))s"
           echo "build: $(( $(date +%s) - t0 ))s" >> ../timings.txt
           du -sh out
+          ccache -s
+          ccache --print-stats | awk -F'\t' '
+              $1 == "direct_cache_hit" || $1 == "preprocessed_cache_hit" { hit += $2 }
+              $1 == "cache_miss" { miss = $2 }
+              END { printf "ccache: %d hits, %d misses\n", hit, miss }' | tee -a ../timings.txt
+
+      # Bring the updated cache back and save it right away, so a failure
+      # or a hang in the tests doesn't lose it. Only after a good build: the
+      # newest cache is the one the next run restores.
+      - name: Fetch the compiler cache
+        if: steps.build.outcome == 'success'
+        run: |
+          rsync -a --delete -e ssh "freebsd:$GITHUB_WORKSPACE/ccache/" ccache/
+          du -sh ccache
+
+      - name: Save the compiler cache
+        if: steps.build.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ccache
+          key: freebsd-x64-ccache-${{ github.run_id }}
 
       - name: Smoke test (JIT and AOT)
         timeout-minutes: 15
