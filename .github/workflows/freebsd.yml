@@ -118,8 +118,20 @@ jobs:
             EOF
             t0=$(date +%s)
             gn gen out/ReleaseX64
-            ninja -C out/ReleaseX64 create_sdk runtime run_vm_tests > ../build.log 2>&1 ||
-                { tail -50 ../build.log; exit 1; }
+            # ninja's output goes to build.log; print its progress every
+            # 5 minutes so a stall shows up in the job log.
+            ninja -C out/ReleaseX64 create_sdk runtime run_vm_tests > ../build.log 2>&1 &
+            pid=$!
+            n=0
+            while kill -0 $pid 2>/dev/null; do
+              sleep 15
+              n=$((n + 1))
+              if [ $((n % 20)) -eq 0 ] && kill -0 $pid 2>/dev/null; then
+                step=$(tail -n 200 ../build.log | grep -o '^\[[0-9]*/[0-9]*\]' | tail -1)
+                echo "$(date -u +%H:%M) ninja ${step:-starting} after $(( ($(date +%s) - t0) / 60 )) min"
+              fi
+            done
+            wait $pid || { tail -50 ../build.log; exit 1; }
             echo "build: $(( $(date +%s) - t0 ))s"
 
             D=$PWD/out/ReleaseX64/dart-sdk/bin/dart
