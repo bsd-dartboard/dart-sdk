@@ -167,13 +167,14 @@ jobs:
           $D compile exe smoke/hello.dart -o smoke/hello
           smoke/hello
 
-      - name: Test standalone/io and ffi
-        timeout-minutes: 90
+      # The suites the FreeBSD results in the tracking issue come from.
+      - name: Test vm, standalone, ffi, lib, corelib and language
+        timeout-minutes: 150
         shell: freebsd {0}
         run: |
           set -eu
           cd sdk
-          SUITES="standalone/io ffi"
+          SUITES="vm standalone ffi lib corelib language"
           J=$(sysctl -n hw.ncpu)
           echo "$(date -u +%H:%M) running $SUITES (release, x64, vm/dartk, -j$J)"
           t0=$(date +%s)
