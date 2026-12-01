@@ -89,9 +89,12 @@ jobs:
           sync: nfs
           mem: 13312
           prepare: |
-            pkg install -y gn ninja python3
+            pkg install -y gn ninja python3 git
           run: |
             set -eu
+            # tools/make_version.py runs git in the checkout, which the NFS
+            # mount shows as owned by the runner's user, not root.
+            git config --global --add safe.directory '*'
             echo "cpus: $(sysctl -n hw.ncpu), memory: $(sysctl -n hw.physmem)"
             cd sdk
             mkdir -p out/ReleaseX64
