@@ -126,11 +126,18 @@ jobs:
           sync: rsync
           copyback: false
           mem: 13312
-          # Several standalone/io tests run bash scripts.
+          # Several standalone/io tests run bash scripts. Some vm/dart tests
+          # assemble snapshots with //buildtools' clang (llvm21, linked in
+          # by "Run the tests").
           prepare: |
-            pkg install -y gn ninja python3 git bash ccache4
+            pkg install -y gn ninja python3 git bash ccache4 llvm21
           run: |
             set -eu
+            # /dev/fd/N for every descriptor, as on the machines the FreeBSD
+            # results come from. Without fdescfs, /dev/fd/0 is a devfs node
+            # that named_pipe_operations_test can delete, which breaks the
+            # tests after it.
+            mount | grep -q 'fdescfs on /dev/fd ' || mount -t fdescfs fdesc /dev/fd
             # tools/make_version.py runs git in the checkout, which rsync
             # copied with the runner's owner, not root.
             git config --global --add safe.directory '*'
@@ -245,6 +252,10 @@ jobs:
           echo "$(date -u +%H:%M) running $SUITES (release, x64, vm/dartk, -j$J)"
           t0=$(date +%s)
           ulimit -s 8192
+          # use_flag_test_helper.dart looks for clang in //buildtools only;
+          # the Linux toolchain there was removed before the VM started.
+          mkdir -p buildtools/linux-x64
+          ln -sfn /usr/local/llvm21 buildtools/linux-x64/clang
           # test.py's output goes to test.log. Print each failure when it
           # happens, and a count every 2 minutes.
           python3 tools/test.py -m release -a x64 -r vm -c dartk --no-build \
