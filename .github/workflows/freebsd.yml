@@ -167,6 +167,11 @@ jobs:
           sync: rsync
           copyback: false
           mem: 13312
+          # The VM image is cached once "prepare" has run, so later runs skip
+          # the package installs. The cache key includes a hash of the prepare
+          # script; change the suffix to pick up newer packages.
+          cache-after-prepare: true
+          cache-after-prepare-key-suffix: pkgs-2026-12
           # Several standalone/io tests run bash scripts. Some vm/dart tests
           # assemble snapshots with //buildtools' clang (llvm21, linked in
           # by "Run the tests").
