@@ -1,16 +1,23 @@
 # Build and test this branch on FreeBSD 15.1 (amd64).
 #
 # The checkout runs on the Linux runner (gclient has no FreeBSD cipd
-# client). The build runs in a FreeBSD VM (vmactions/freebsd-vm) that mounts
-# the workspace over NFS, so the VM's own disk size doesn't matter. The host
-# SDK is a FreeBSD build of the SDK that DEPS pins (sdk_tag), published as a
-# prerelease on this fork.
+# client). The build and tests run in a FreeBSD VM (vmactions/freebsd-vm):
+# the workspace is copied onto the VM's disk with rsync, without the Linux
+# toolchains, and only the logs come back. The host SDK is a FreeBSD build of
+# the SDK that DEPS pins (sdk_tag), published as a prerelease on this fork.
+#
+# Test failures are compared with .github/freebsd/known-failures.txt and
+# reported in the job summary; for now they don't fail the job.
 name: FreeBSD
 
 on:
   push:
     branches: [freebsd/ci]
   workflow_dispatch:
+    inputs:
+      suites:
+        description: Test suites (test.py selectors)
+        default: vm standalone ffi lib corelib language
 
 permissions:
   contents: read
@@ -24,6 +31,8 @@ env:
   BOOTSTRAP_VERSION: 3.15.0-40.0.dev
   BOOTSTRAP_URL: https://github.com/pattems/dart-sdk/releases/download/freebsd-ci-bootstrap-3.15.0-40.0.dev/dart-sdk-3.15.0-40.0.dev-freebsd15-amd64.tar.xz
   BOOTSTRAP_SHA256: 8c930a96736072d3ba44d156dd864451efa88ddf4f5d1d79bdecd54f1b538aab
+  # The suites the FreeBSD results in the tracking issue come from.
+  SUITES: ${{ inputs.suites || 'vm standalone ffi lib corelib language' }}
 
 jobs:
   freebsd-x64:
@@ -74,33 +83,47 @@ jobs:
           python3 sdk/tools/generate_sdk_version_file.py
           python3 sdk/tools/generate_large_tests.py
           echo "gclient sync: $(( $(date +%s) - t0 ))s"
-          du -sh sdk
-          df -h /
+          echo "gclient sync: $(( $(date +%s) - t0 ))s" >> "$RUNNER_TEMP/timings.txt"
 
-      - name: Install the FreeBSD host SDK
+      - name: Install the FreeBSD host SDK, drop the Linux toolchains
         run: |
           curl -fsSL -o "$RUNNER_TEMP/host-sdk.tar.xz" "$BOOTSTRAP_URL"
           echo "$BOOTSTRAP_SHA256  $RUNNER_TEMP/host-sdk.tar.xz" | sha256sum -c
           rm -rf sdk/tools/sdks/dart-sdk
           tar -xJf "$RUNNER_TEMP/host-sdk.tar.xz" -C sdk/tools/sdks
           grep -m1 . sdk/tools/sdks/dart-sdk/version
+          # Prebuilt Linux and macOS tools the FreeBSD build doesn't use (the
+          # list lang/dart's source distfile leaves out), so the copy into
+          # the VM is smaller.
+          du -sh sdk
+          (cd sdk && rm -rf buildtools/.versions buildtools/linux-x64 \
+              buildtools/linux-arm64 buildtools/linux64 buildtools/mac-x64 \
+              buildtools/mac-arm64 buildtools/reclient-linux buildtools/sysroot \
+              buildtools/gn buildtools/ninja buildtools/clang_format \
+              third_party/d8 third_party/gsutil third_party/firefox_jsshell \
+              third_party/jsc third_party/browsers third_party/gcloud)
+          du -sh sdk
 
       - name: Start the FreeBSD VM
-        timeout-minutes: 20
+        timeout-minutes: 30
         uses: vmactions/freebsd-vm@v1.6.0
         with:
           # ZFS root, like the machines the FreeBSD results come from.
           release: "15.1-zfs"
           usesh: true
-          sync: nfs
+          # A copy on the VM's disk: an NFS-mounted workspace made the build
+          # do all its I/O over NFS. Nothing is copied back but the logs
+          # (the "Fetch the logs" step); out/ stays in the VM.
+          sync: rsync
+          copyback: false
           mem: 13312
           # Several standalone/io tests run bash scripts.
           prepare: |
             pkg install -y gn ninja python3 git bash
           run: |
             set -eu
-            # tools/make_version.py runs git in the checkout, which the NFS
-            # mount shows as owned by the runner's user, not root.
+            # tools/make_version.py runs git in the checkout, which rsync
+            # copied with the runner's owner, not root.
             git config --global --add safe.directory '*'
             echo "cpus: $(sysctl -n hw.ncpu), memory: $(sysctl -n hw.physmem)"
             freebsd-version -ku
@@ -108,9 +131,11 @@ jobs:
             mount
             df -h / /tmp
             zfs get -H -o name,property,value atime 2>/dev/null || true
-            sysctl kern.ipc.soacceptqueue kern.ipc.somaxconn vfs.ufs 2>/dev/null || true
+            sysctl kern.ipc.soacceptqueue kern.ipc.somaxconn
+            du -sh sdk
 
-      # The steps below run in the VM, in the shared workspace.
+      # The steps below run in the VM. Each one first copies over what
+      # changed on the runner (nothing, here), then runs in the VM's copy.
       - name: Build the SDK
         timeout-minutes: 150
         shell: freebsd {0}
@@ -153,6 +178,8 @@ jobs:
           done
           wait $pid || { tail -50 ../build.log; exit 1; }
           echo "build: $(( $(date +%s) - t0 ))s"
+          echo "build: $(( $(date +%s) - t0 ))s" >> ../timings.txt
+          du -sh out
 
       - name: Smoke test (JIT and AOT)
         timeout-minutes: 15
@@ -167,14 +194,13 @@ jobs:
           $D compile exe smoke/hello.dart -o smoke/hello
           smoke/hello
 
-      # The suites the FreeBSD results in the tracking issue come from.
-      - name: Test vm, standalone, ffi, lib, corelib and language
+      - name: Run the tests
         timeout-minutes: 150
         shell: freebsd {0}
         run: |
           set -eu
           cd sdk
-          SUITES="vm standalone ffi lib corelib language"
+          SUITES="${{ env.SUITES }}"
           J=$(sysctl -n hw.ncpu)
           echo "$(date -u +%H:%M) running $SUITES (release, x64, vm/dartk, -j$J)"
           t0=$(date +%s)
@@ -205,13 +231,58 @@ jobs:
             grep '^Done.*: fail' ../test.log | tail -n +$((shown + 1)) | sed 's/^/  FAIL /'
           fi
           echo "tests: $(( $(date +%s) - t0 ))s"
+          echo "tests: $(( $(date +%s) - t0 ))s" >> ../timings.txt
           grep '^===' ../test.log || tail -20 ../test.log
 
-      - name: Disk usage
+      # copyback is off, so fetch the logs from the VM's copy of the
+      # workspace (same path as on the runner).
+      - name: Fetch the logs
         if: always()
         run: |
+          for f in build.log test.log timings.txt; do
+            scp -q "freebsd:$GITHUB_WORKSPACE/$f" . 2>/dev/null || echo "no $f"
+          done
+          cat "$RUNNER_TEMP/timings.txt" >> timings.txt 2>/dev/null || true
           df -h /
-          du -sh sdk/out 2>/dev/null || true
+
+      - name: Compare with the known failures
+        if: always()
+        run: |
+          K=sdk/.github/freebsd/known-failures.txt
+          S=$GITHUB_STEP_SUMMARY
+          {
+            echo "## FreeBSD 15.1 amd64"
+            echo
+            echo "Suites: \`$SUITES\`"
+            echo
+            if [ -f timings.txt ]; then
+              echo '```'
+              sort -u timings.txt
+              echo '```'
+            fi
+          } >> "$S"
+          if [ ! -f test.log ]; then
+            echo "No test results." >> "$S"
+            exit 0
+          fi
+          grep '^===' test.log >> "$S" || echo "test.py didn't finish." >> "$S"
+          grep '^Done.*: fail' test.log | awk '{print $4}' | sed 's/:$//' | sort -u > failed.txt
+          grep -v '^#' "$K" | sed '/^$/d' | sort -u > known.txt
+          comm -23 failed.txt known.txt > new.txt
+          comm -12 failed.txt known.txt > still.txt
+          {
+            echo
+            echo "Known failures that failed again: $(wc -l < still.txt) of $(wc -l < known.txt)"
+            echo
+            echo "### New failures: $(wc -l < new.txt)"
+            if [ -s new.txt ]; then
+              echo '```'
+              cat new.txt
+              echo '```'
+            fi
+          } >> "$S"
+          echo "new failures ($(wc -l < new.txt)):"
+          cat new.txt
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -220,4 +291,6 @@ jobs:
           path: |
             build.log
             test.log
+            timings.txt
+            new.txt
           if-no-files-found: ignore
