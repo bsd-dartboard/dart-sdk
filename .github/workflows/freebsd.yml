@@ -42,7 +42,11 @@ jobs:
           path: sdk
           fetch-depth: 1
 
+      # Step limits: a hang stops at its own step instead of using up the
+      # job's 6 hours. Run 46554223520 (2026-12-01) is the baseline:
+      # setup about 6 minutes, ninja about 1,800 of 7,412 steps in 20.
       - name: gclient sync
+        timeout-minutes: 30
         run: |
           t0=$(date +%s)
           D=$RUNNER_TEMP/depot_tools
@@ -82,6 +86,7 @@ jobs:
           grep -m1 . sdk/tools/sdks/dart-sdk/version
 
       - name: Start the FreeBSD VM
+        timeout-minutes: 20
         uses: vmactions/freebsd-vm@v1.6.0
         with:
           release: "15.1"
@@ -100,6 +105,7 @@ jobs:
 
       # The steps below run in the VM, in the shared workspace.
       - name: Build the SDK
+        timeout-minutes: 240
         shell: freebsd {0}
         run: |
           set -eu
@@ -142,6 +148,7 @@ jobs:
           echo "build: $(( $(date +%s) - t0 ))s"
 
       - name: Smoke test (JIT and AOT)
+        timeout-minutes: 15
         shell: freebsd {0}
         run: |
           set -eu
@@ -154,6 +161,7 @@ jobs:
           smoke/hello
 
       - name: Test standalone/io and ffi
+        timeout-minutes: 90
         shell: freebsd {0}
         run: |
           set -eu
