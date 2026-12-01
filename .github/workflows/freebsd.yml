@@ -37,7 +37,7 @@ jobs:
               /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: sdk
           fetch-depth: 1
@@ -212,7 +212,7 @@ jobs:
           df -h /
           du -sh sdk/out 2>/dev/null || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: freebsd-logs
