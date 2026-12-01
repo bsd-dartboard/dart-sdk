@@ -38,7 +38,7 @@ concurrency:
 
 env:
   # The upstream commit the series is based on.
-  SERIES_BASE: 6ab967b81c8b0b6dcef242846a8e4081848491c3
+  SERIES_BASE: 3fc028753e3c07715919ca7ac4486dfb390abb0f
   ONTO_MAIN: ${{ (github.event_name == 'schedule' || inputs.onto_main) && 'true' || 'false' }}
   DEPOT_TOOLS_REV: 071d5b9d91e06cb2a9c9ce926d6ee666df185b49
   BOOTSTRAP_VERSION: 3.15.0-40.0.dev
