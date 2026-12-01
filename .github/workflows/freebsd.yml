@@ -1,0 +1,152 @@
+# Build and test this branch on FreeBSD 15.1 (amd64).
+#
+# The checkout runs on the Linux runner (gclient has no FreeBSD cipd
+# client). The build runs in a FreeBSD VM (vmactions/freebsd-vm) that mounts
+# the workspace over NFS, so the VM's own disk size doesn't matter. The host
+# SDK is a FreeBSD build of the SDK that DEPS pins (sdk_tag), published as a
+# prerelease on this fork.
+name: FreeBSD
+
+on:
+  push:
+    branches: [freebsd/ci]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freebsd-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEPOT_TOOLS_REV: 071d5b9d91e06cb2a9c9ce926d6ee666df185b49
+  BOOTSTRAP_VERSION: 3.15.0-40.0.dev
+  BOOTSTRAP_URL: https://github.com/pattems/dart-sdk/releases/download/freebsd-ci-bootstrap-3.15.0-40.0.dev/dart-sdk-3.15.0-40.0.dev-freebsd15-amd64.tar.xz
+  BOOTSTRAP_SHA256: 8c930a96736072d3ba44d156dd864451efa88ddf4f5d1d79bdecd54f1b538aab
+
+jobs:
+  freebsd-x64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+              /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          path: sdk
+          fetch-depth: 1
+
+      - name: gclient sync
+        run: |
+          t0=$(date +%s)
+          D=$RUNNER_TEMP/depot_tools
+          git init -q "$D"
+          git -C "$D" fetch -q --depth 1 \
+              https://chromium.googlesource.com/chromium/tools/depot_tools.git "$DEPOT_TOOLS_REV"
+          git -C "$D" checkout -q FETCH_HEAD
+          export PATH=$D:$PATH DEPOT_TOOLS_UPDATE=0 DEPOT_TOOLS_METRICS=0
+          # Unmanaged: gclient leaves the checkout above alone and only
+          # fetches the dependencies.
+          cat > .gclient <<'EOF'
+          solutions = [{
+            'name': 'sdk',
+            'url': 'https://github.com/pattems/dart-sdk.git',
+            'deps_file': 'DEPS',
+            'managed': False,
+            'custom_deps': {},
+            'custom_vars': {'download_reclient': False},
+          }]
+          EOF
+          gclient sync --no-history --nohooks -j 8
+          # The DEPS hooks that generate files the build needs, run with the
+          # Linux SDK that gclient put in tools/sdks.
+          python3 sdk/tools/generate_package_config.py
+          python3 sdk/tools/generate_sdk_version_file.py
+          python3 sdk/tools/generate_large_tests.py
+          echo "gclient sync: $(( $(date +%s) - t0 ))s"
+          du -sh sdk
+          df -h /
+
+      - name: Install the FreeBSD host SDK
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/host-sdk.tar.xz" "$BOOTSTRAP_URL"
+          echo "$BOOTSTRAP_SHA256  $RUNNER_TEMP/host-sdk.tar.xz" | sha256sum -c
+          rm -rf sdk/tools/sdks/dart-sdk
+          tar -xJf "$RUNNER_TEMP/host-sdk.tar.xz" -C sdk/tools/sdks
+          grep -m1 . sdk/tools/sdks/dart-sdk/version
+
+      - name: Build and test on FreeBSD
+        uses: vmactions/freebsd-vm@v1.6.0
+        with:
+          release: "15.1"
+          usesh: true
+          sync: nfs
+          mem: 13312
+          prepare: |
+            pkg install -y gn ninja python3
+          run: |
+            set -eu
+            echo "cpus: $(sysctl -n hw.ncpu), memory: $(sysctl -n hw.physmem)"
+            cd sdk
+            mkdir -p out/ReleaseX64
+            cat > out/ReleaseX64/args.gn <<'EOF'
+            target_os = "freebsd"
+            host_cpu = "x64"
+            target_cpu = "x64"
+            dart_target_arch = "x64"
+            dart_use_compressed_pointers = false
+            dart_use_crashpad = false
+            dart_snapshot_kind = "app-jit"
+            is_debug = false
+            is_release = true
+            is_product = false
+            dart_debug = false
+            dart_runtime_mode = "develop"
+            is_clang = true
+            use_rbe = false
+            verify_sdk_hash = false
+            dart_version_git_info = false
+            EOF
+            t0=$(date +%s)
+            gn gen out/ReleaseX64
+            ninja -C out/ReleaseX64 create_sdk runtime run_vm_tests > ../build.log 2>&1 ||
+                { tail -50 ../build.log; exit 1; }
+            echo "build: $(( $(date +%s) - t0 ))s"
+
+            D=$PWD/out/ReleaseX64/dart-sdk/bin/dart
+            $D --version
+            mkdir -p ../smoke
+            echo 'void main() => print("hello from FreeBSD");' > ../smoke/hello.dart
+            $D run ../smoke/hello.dart
+            $D compile exe ../smoke/hello.dart -o ../smoke/hello
+            ../smoke/hello
+
+            t0=$(date +%s)
+            ulimit -s 8192
+            python3 tools/test.py -m release -a x64 -r vm -c dartk --no-build \
+                -p line -j "$(sysctl -n hw.ncpu)" standalone/io ffi \
+                > ../test.log 2>&1 || true
+            echo "tests: $(( $(date +%s) - t0 ))s"
+            grep '^===' ../test.log
+            grep '^Done.*: fail' ../test.log || true
+
+      - name: Disk usage
+        if: always()
+        run: |
+          df -h /
+          du -sh sdk/out 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: freebsd-logs
+          path: |
+            build.log
+            test.log
+          if-no-files-found: ignore
