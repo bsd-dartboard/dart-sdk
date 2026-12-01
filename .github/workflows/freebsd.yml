@@ -300,6 +300,7 @@ jobs:
         if: always()
         run: |
           K=sdk/.github/freebsd/known-failures.txt
+          F=sdk/.github/freebsd/flaky.txt
           S=$GITHUB_STEP_SUMMARY
           {
             echo "## FreeBSD 15.1 amd64"
@@ -319,11 +320,20 @@ jobs:
           grep '^===' test.log >> "$S" || echo "test.py didn't finish." >> "$S"
           grep '^Done.*: fail' test.log | awk '{print $4}' | sed 's/:$//' | sort -u > failed.txt
           grep -v '^#' "$K" | sed '/^$/d' | sort -u > known.txt
-          comm -23 failed.txt known.txt > new.txt
+          grep -v '^#' "$F" | sed '/^$/d' | sort -u > flaky.txt
+          comm -23 failed.txt known.txt | comm -23 - flaky.txt > new.txt
           comm -12 failed.txt known.txt > still.txt
+          comm -12 failed.txt flaky.txt > flaked.txt
           {
             echo
             echo "Known failures that failed again: $(wc -l < still.txt) of $(wc -l < known.txt)"
+            echo
+            echo "Flaky tests that failed this time: $(wc -l < flaked.txt) of $(wc -l < flaky.txt)"
+            if [ -s flaked.txt ]; then
+              echo '```'
+              cat flaked.txt
+              echo '```'
+            fi
             echo
             echo "### New failures: $(wc -l < new.txt)"
             if [ -s new.txt ]; then
@@ -344,4 +354,5 @@ jobs:
             test.log
             timings.txt
             new.txt
+            flaked.txt
           if-no-files-found: ignore

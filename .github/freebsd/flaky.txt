@@ -1,0 +1,13 @@
+# Tests that pass on a fast FreeBSD 15.1 machine (16 CPUs) but fail some of
+# the time on the 4-CPU CI VM. The CI workflow lists them when they fail,
+# but not as new failures.
+
+# Hangs in testWatchConsistentModifiedFile: an inotify watch added while a
+# file in the directory is being written can miss that file's events (a
+# FreeBSD kernel race; the slower VM loses it more often).
+standalone/io/file_system_watcher_test
+
+# 200 simultaneous connections against FreeBSD's default listen queue of 128
+# (kern.ipc.soacceptqueue; Linux's default is 4096). The slower VM doesn't
+# accept them fast enough, and some get ECONNRESET.
+standalone/io/socket_many_connections_test
