@@ -44,7 +44,7 @@ jobs:
 
       # Step limits: a hang stops at its own step instead of using up the
       # job's 6 hours. Run 46554223520 (2026-12-01) is the baseline:
-      # setup about 6 minutes, ninja about 1,800 of 7,412 steps in 20.
+      # setup about 6 minutes, build 95 minutes (7,412 ninja steps).
       - name: gclient sync
         timeout-minutes: 30
         run: |
@@ -105,7 +105,7 @@ jobs:
 
       # The steps below run in the VM, in the shared workspace.
       - name: Build the SDK
-        timeout-minutes: 240
+        timeout-minutes: 150
         shell: freebsd {0}
         run: |
           set -eu
@@ -166,14 +166,38 @@ jobs:
         run: |
           set -eu
           cd sdk
+          SUITES="standalone/io ffi"
+          J=$(sysctl -n hw.ncpu)
+          echo "$(date -u +%H:%M) running $SUITES (release, x64, vm/dartk, -j$J)"
           t0=$(date +%s)
           ulimit -s 8192
+          # test.py's output goes to test.log. Print each failure when it
+          # happens, and a count every 2 minutes.
           python3 tools/test.py -m release -a x64 -r vm -c dartk --no-build \
-              -p line -j "$(sysctl -n hw.ncpu)" standalone/io ffi \
-              > ../test.log 2>&1 || true
+              -p line -j "$J" $SUITES > ../test.log 2>&1 &
+          pid=$!
+          n=0
+          shown=0
+          while kill -0 $pid 2>/dev/null; do
+            sleep 15
+            n=$((n + 1))
+            fails=$(grep -c '^Done.*: fail' ../test.log || true)
+            if [ "$fails" -gt "$shown" ]; then
+              grep '^Done.*: fail' ../test.log | tail -n +$((shown + 1)) | sed 's/^/  FAIL /'
+              shown=$fails
+            fi
+            if [ $((n % 8)) -eq 0 ] && kill -0 $pid 2>/dev/null; then
+              done_=$(grep -c '^Done ' ../test.log || true)
+              echo "$(date -u +%H:%M) tests: $done_ done, $fails failed after $(( ($(date +%s) - t0) / 60 )) min"
+            fi
+          done
+          wait $pid || true
+          fails=$(grep -c '^Done.*: fail' ../test.log || true)
+          if [ "$fails" -gt "$shown" ]; then
+            grep '^Done.*: fail' ../test.log | tail -n +$((shown + 1)) | sed 's/^/  FAIL /'
+          fi
           echo "tests: $(( $(date +%s) - t0 ))s"
-          grep '^===' ../test.log
-          grep '^Done.*: fail' ../test.log || true
+          grep '^===' ../test.log || tail -20 ../test.log
 
       - name: Disk usage
         if: always()
