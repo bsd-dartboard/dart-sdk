@@ -31,6 +31,8 @@ on:
 
 permissions:
   contents: read
+  # Deleting older compiler caches.
+  actions: write
 
 concurrency:
   group: freebsd-${{ github.ref }}-${{ (github.event_name == 'schedule' || inputs.onto_main) && 'main' || 'branch' }}
@@ -274,6 +276,17 @@ jobs:
         with:
           path: ccache
           key: freebsd-x64-ccache-${{ github.run_id }}
+
+      # Keep only the newest compiler cache: each is a few GB, and a
+      # repository's caches share 10 GB with the prepared VM image.
+      - name: Drop older compiler caches
+        if: steps.build.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --key freebsd-x64-ccache- --limit 100 \
+              --json key --jq '.[].key' | grep -vx "freebsd-x64-ccache-$GITHUB_RUN_ID" |
+            while read -r k; do gh cache delete "$k" --repo "$GITHUB_REPOSITORY"; done
 
       - name: Smoke test (JIT and AOT)
         timeout-minutes: 15
