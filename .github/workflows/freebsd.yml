@@ -42,7 +42,7 @@ env:
   ONTO_MAIN: ${{ (github.event_name == 'schedule' || inputs.onto_main) && 'true' || 'false' }}
   DEPOT_TOOLS_REV: 071d5b9d91e06cb2a9c9ce926d6ee666df185b49
   BOOTSTRAP_VERSION: 3.15.0-40.0.dev
-  BOOTSTRAP_URL: https://github.com/pattems/dart-sdk/releases/download/freebsd-ci-bootstrap-3.15.0-40.0.dev/dart-sdk-3.15.0-40.0.dev-freebsd15-amd64.tar.xz
+  BOOTSTRAP_URL: https://github.com/bsd-dartboard/dart-sdk/releases/download/freebsd-ci-bootstrap-3.15.0-40.0.dev/dart-sdk-3.15.0-40.0.dev-freebsd15-amd64.tar.xz
   BOOTSTRAP_SHA256: 8c930a96736072d3ba44d156dd864451efa88ddf4f5d1d79bdecd54f1b538aab
   # The suites the FreeBSD results in the tracking issue come from.
   SUITES: ${{ inputs.suites || 'vm standalone ffi lib corelib language' }}
@@ -110,7 +110,7 @@ jobs:
           cat > .gclient <<'EOF'
           solutions = [{
             'name': 'sdk',
-            'url': 'https://github.com/pattems/dart-sdk.git',
+            'url': 'https://github.com/bsd-dartboard/dart-sdk.git',
             'deps_file': 'DEPS',
             'managed': False,
             'custom_deps': {},
