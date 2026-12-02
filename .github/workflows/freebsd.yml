@@ -5,7 +5,10 @@
 # client). The build and tests run in a FreeBSD VM (vmactions/freebsd-vm):
 # the workspace is copied onto the VM's disk with rsync, without the Linux
 # toolchains, and only the logs come back. The host SDK is a FreeBSD build of
-# the SDK that DEPS pins (sdk_tag), published as a prerelease on this fork.
+# the Dart SDK at least as new as the one DEPS pins (sdk_tag), published as a
+# prerelease on this fork (see .github/freebsd/bootstrap.py). The daily run
+# publishes the SDK it builds as the next one when the pin has moved past
+# every published one, or when the newest is BOOTSTRAP_MAX_AGE_DAYS old.
 #
 # Test failures are compared with .github/freebsd/known-failures.txt and
 # reported in the job summary; for now they don't fail the job.
@@ -30,7 +33,8 @@ on:
         default: false
 
 permissions:
-  contents: read
+  # Publishing and deleting host SDK prereleases.
+  contents: write
   # Deleting older compiler caches.
   actions: write
 
@@ -43,9 +47,7 @@ env:
   SERIES_BASE: 3fc028753e3c07715919ca7ac4486dfb390abb0f
   ONTO_MAIN: ${{ (github.event_name == 'schedule' || inputs.onto_main) && 'true' || 'false' }}
   DEPOT_TOOLS_REV: 071d5b9d91e06cb2a9c9ce926d6ee666df185b49
-  BOOTSTRAP_VERSION: 3.15.0-40.0.dev
-  BOOTSTRAP_URL: https://github.com/bsd-dartboard/dart-sdk/releases/download/freebsd-ci-bootstrap-3.15.0-40.0.dev/dart-sdk-3.15.0-40.0.dev-freebsd15-amd64.tar.xz
-  BOOTSTRAP_SHA256: 8c930a96736072d3ba44d156dd864451efa88ddf4f5d1d79bdecd54f1b538aab
+  BOOTSTRAP_MAX_AGE_DAYS: 14
   # The suites the FreeBSD results in the tracking issue come from.
   SUITES: ${{ inputs.suites || 'vm standalone ffi lib corelib language' }}
 
@@ -79,6 +81,8 @@ jobs:
           git fetch -q --depth 1 https://github.com/dart-lang/sdk.git main
           git checkout -q FETCH_HEAD
           main=$(git log -1 --format='%h %cs %s')
+          echo "UPSTREAM_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "UPSTREAM_DAY=$(git log -1 --format=%cs)" >> "$GITHUB_ENV"
           if ! git apply --3way --whitespace=nowarn "$RUNNER_TEMP/series.diff" > "$RUNNER_TEMP/apply.log" 2>&1; then
             {
               echo "## FreeBSD 15.1 amd64"
@@ -128,10 +132,37 @@ jobs:
           echo "gclient sync: $(( $(date +%s) - t0 ))s"
           echo "gclient sync: $(( $(date +%s) - t0 ))s" >> "$RUNNER_TEMP/timings.txt"
 
-      - name: Install the FreeBSD host SDK, drop the Linux toolchains
+      # The oldest published FreeBSD SDK at least as new as the DEPS pin, or
+      # the newest one if none is ("stale"). The daily run publishes what it
+      # builds as the next one if the pin is past them all, or the newest is
+      # BOOTSTRAP_MAX_AGE_DAYS old.
+      - name: Pick the FreeBSD host SDK
+        id: host
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/host-sdk.tar.xz" "$BOOTSTRAP_URL"
-          echo "$BOOTSTRAP_SHA256  $RUNNER_TEMP/host-sdk.tar.xz" | sha256sum -c
+          set -eu
+          python3 -I sdk/.github/freebsd/bootstrap.py pick sdk/DEPS > "$RUNNER_TEMP/host.txt"
+          cat "$RUNNER_TEMP/host.txt"
+          stale=$(sed -n 's/^stale=//p' "$RUNNER_TEMP/host.txt")
+          age=$(sed -n 's/^age_days=//p' "$RUNNER_TEMP/host.txt")
+          publish=false
+          if [ "$ONTO_MAIN" = true ] &&
+              { [ "$stale" = true ] || [ "$age" -ge "$BOOTSTRAP_MAX_AGE_DAYS" ]; }; then
+            publish=true
+          fi
+          echo "publish=$publish" | tee -a "$GITHUB_OUTPUT"
+          if [ "$stale" = true ]; then
+            echo "::warning::No FreeBSD host SDK is as new as the one DEPS pins; building with the newest."
+          fi
+
+      - name: Install the FreeBSD host SDK, drop the Linux toolchains
+        env:
+          HOST_URL: ${{ steps.host.outputs.url }}
+          HOST_SHA256: ${{ steps.host.outputs.sha256 }}
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/host-sdk.tar.xz" "$HOST_URL"
+          echo "$HOST_SHA256  $RUNNER_TEMP/host-sdk.tar.xz" | sha256sum -c
           rm -rf sdk/tools/sdks/dart-sdk
           tar -xJf "$RUNNER_TEMP/host-sdk.tar.xz" -C sdk/tools/sdks
           grep -m1 . sdk/tools/sdks/dart-sdk/version
@@ -300,6 +331,45 @@ jobs:
           $D run smoke/hello.dart
           $D compile exe smoke/hello.dart -o smoke/hello
           smoke/hello
+          # The next host SDK, if this run publishes one (without the debug
+          # symbols, like the port's bootstraps).
+          if [ "${{ steps.host.outputs.publish }}" = true ]; then
+            tar -cJf bootstrap.tar.xz -C sdk/out/ReleaseX64 --exclude '*.sym' dart-sdk
+            ls -l bootstrap.tar.xz
+          fi
+
+      - name: Publish the next host SDK
+        if: steps.host.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          short=$(echo "$UPSTREAM_SHA" | cut -c1-11)
+          tag=freebsd-ci-bootstrap-main-$UPSTREAM_DAY-$short
+          name=dart-sdk-main-$UPSTREAM_DAY-$short-freebsd15-amd64.tar.xz
+          mkdir -p "$RUNNER_TEMP/pub"
+          scp -q "freebsd:$GITHUB_WORKSPACE/bootstrap.tar.xz" "$RUNNER_TEMP/pub/$name"
+          (cd "$RUNNER_TEMP/pub" && sha256sum "$name" > SHA256SUMS && cat SHA256SUMS)
+          {
+            echo "FreeBSD 15.1 amd64 build of the Dart SDK at upstream \`main\` $short ($UPSTREAM_DAY), with this fork's FreeBSD series. The \`freebsd/ci\` workflow uses it as the host SDK when DEPS pins an SDK no newer than it."
+            echo
+            echo "Upstream commit: $UPSTREAM_SHA"
+            echo
+            echo "Not a release and not for general use: for Dart on FreeBSD, install \`lang/dart\` from FreeBSD's packages."
+          } > "$RUNNER_TEMP/notes.md"
+          for attempt in 1 2 3; do
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                --prerelease --title "FreeBSD CI host SDK: Dart main $short ($UPSTREAM_DAY, amd64)" \
+                --notes-file "$RUNNER_TEMP/notes.md" \
+                "$RUNNER_TEMP/pub/$name" "$RUNNER_TEMP/pub/SHA256SUMS" && break
+            sleep 60
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /dev/null 2>&1 && break
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+            [ "$attempt" -lt 3 ] || exit 1
+          done
+          echo "Published the host SDK $tag." >> "$GITHUB_STEP_SUMMARY"
+          # Keep only the one today's pin uses and the newest.
+          python3 -I sdk/.github/freebsd/bootstrap.py prune sdk/DEPS
 
       - name: Run the tests
         timeout-minutes: 150
