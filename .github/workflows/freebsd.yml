@@ -187,6 +187,11 @@ jobs:
           key: freebsd-x64-ccache-${{ github.run_id }}
           restore-keys: freebsd-x64-ccache-
 
+      # A new VM image every month, so the cached packages stay current.
+      - name: VM cache key
+        id: cache
+        run: echo "suffix=pkgs-$(date -u +%Y-%m)" | tee -a "$GITHUB_OUTPUT"
+
       - name: Start the FreeBSD VM
         timeout-minutes: 30
         uses: vmactions/freebsd-vm@v1.6.0
@@ -202,9 +207,10 @@ jobs:
           mem: 13312
           # The VM image is cached once "prepare" has run, so later runs skip
           # the package installs. The cache key includes a hash of the prepare
-          # script; change the suffix to pick up newer packages.
+          # script and the month (the "VM cache key" step), so newer packages
+          # are picked up monthly.
           cache-after-prepare: true
-          cache-after-prepare-key-suffix: pkgs-2026-12
+          cache-after-prepare-key-suffix: ${{ steps.cache.outputs.suffix }}
           # Several standalone/io tests run bash scripts.
           prepare: |
             pkg install -y gn ninja python3 git bash ccache4
