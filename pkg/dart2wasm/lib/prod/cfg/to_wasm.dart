@@ -100,6 +100,68 @@ final class ProdCfgToWasm extends CfgToWasm {
   void convertType(w.ValueType from, w.ValueType to) {
     translator.convertType(b, from, to);
   }
+
+  @override
+  w.Tag get dartExceptionTag => translator.getDartExceptionTag(b.moduleBuilder);
+
+  /// JS exceptions are caught if a guard can match the `JSValue` they are
+  /// boxed as. That is known statically for a constant guard and has to be
+  /// assumed for a guard that depends on type parameters.
+  ///
+  /// The boxed exception is then tested against the `on` clauses like any
+  /// other exception (the [TypeTest]s in the catch block), i.e. `on X` behaves
+  /// like `is X`.
+  ///
+  /// The AST code generator deviates from this in two cases. That is known and
+  /// intended: it is going to be removed and is therefore not changed.
+  /// - It never lets a guard that depends on type parameters match a JS
+  ///   exception.
+  /// - It treats JS `null` / `undefined`, which is boxed as
+  ///   `NullThrownFromJavaScriptException`, like the JS exceptions boxed as
+  ///   `JSValue`: the first clause that can match a `JSValue` handles it, which
+  ///   skips an earlier `on Exception` and traps for `on JSObject`.
+  ///
+  /// As in the AST code generator, JS `null` / `undefined` is not caught if
+  /// the guards can only match its box (e.g. only `on Exception`).
+  @override
+  bool canCatchJSException(CatchBlock catchBlock) {
+    // Standalone mode doesn't run in a JavaScript context.
+    if (translator.options.standalone) return false;
+    return catchBlock.guardTypes.any(
+      (g) =>
+          !translator.types.isTypeConstant(g) ||
+          translator.guardCanMatchJSException(g),
+    );
+  }
+
+  @override
+  w.Tag get jsExceptionTag => translator.getJsExceptionTag(b.moduleBuilder);
+
+  @override
+  void unpackJSException(w.Local? exceptionLocal, w.Local? stackTraceLocal) {
+    if (exceptionLocal != null && stackTraceLocal != null) {
+      // Both helpers consume the JS exception.
+      final jsException = b.addLocal(const w.RefType.extern(nullable: true));
+      b.local_tee(jsException);
+      _callAndStore(translator.boxJsException, exceptionLocal);
+      b.local_get(jsException);
+      _callAndStore(translator.jsExceptionStackTrace, stackTraceLocal);
+    } else if (exceptionLocal != null) {
+      _callAndStore(translator.boxJsException, exceptionLocal);
+    } else if (stackTraceLocal != null) {
+      _callAndStore(translator.jsExceptionStackTrace, stackTraceLocal);
+    } else {
+      b.drop();
+    }
+  }
+
+  /// Calls [target] with the arguments on the stack and stores its result in
+  /// [local].
+  void _callAndStore(ast.Procedure target, w.Local local) {
+    final outputs = translator.callReference(target.reference, b);
+    convertType(outputs.single, local.type);
+    b.local_set(local);
+  }
 }
 
 final class ProdWasmInstructionLowerer
@@ -114,11 +176,15 @@ final class ProdWasmInstructionLowerer
       EntryBlock() => true,
       TargetBlock() => true,
       JoinBlock() => true,
+      CatchBlock() => true,
       Parameter() => true,
       Phi() => true,
+      ExceptionalInput() => true,
       Constant() =>
         !gen.isUndefined(instr) ||
-            instr.inputUses.every((u) => u.getInstruction(gen.graph) is Phi),
+            instr.inputUses.every(
+              (u) => gen.allowsUndefinedInput(u.getInstruction(gen.graph)),
+            ),
       // TODO(dart2wasm): Support class type parameters.
       TypeParameters(:final kind) =>
         kind == TypeParametersKind.functionTypeParameters,
@@ -127,6 +193,9 @@ final class ProdWasmInstructionLowerer
       Unreachable() => true,
       Branch() => true,
       Goto() => true,
+      TryEntry() => true,
+      Throw(:final kind) =>
+        kind == ThrowKind.exception || kind == ThrowKind.rethrowException,
       TypeTest() => true,
       Comparison(:final op) => switch (op) {
         ComparisonOpcode.intEqual ||
@@ -156,7 +225,26 @@ final class ProdWasmInstructionLowerer
             op != BinaryIntOpcode.mod &&
             op != BinaryIntOpcode.rem,
       UnaryIntOp(:final op) =>
-        op == UnaryIntOpcode.neg || op == UnaryIntOpcode.bitNot,
+        op == UnaryIntOpcode.neg ||
+            op == UnaryIntOpcode.bitNot ||
+            op == UnaryIntOpcode.toDouble,
+      BinaryDoubleOp(:final op) => switch (op) {
+        BinaryDoubleOpcode.add ||
+        BinaryDoubleOpcode.sub ||
+        BinaryDoubleOpcode.mul ||
+        BinaryDoubleOpcode.div => true,
+        _ => false,
+      },
+      UnaryDoubleOp(:final op) => switch (op) {
+        UnaryDoubleOpcode.neg ||
+        UnaryDoubleOpcode.abs ||
+        UnaryDoubleOpcode.square ||
+        UnaryDoubleOpcode.sqrt ||
+        UnaryDoubleOpcode.floorToDouble ||
+        UnaryDoubleOpcode.ceilToDouble ||
+        UnaryDoubleOpcode.truncateToDouble => true,
+        _ => false,
+      },
       UnaryBoolOp() => true,
       TypeCast(:final isChecked) => !isChecked,
       LoadInstanceField() => _canHandleInstanceField(instr.field),
@@ -193,9 +281,7 @@ final class ProdWasmInstructionLowerer
   }
 
   @override
-  void visitParameter(Parameter instr) {
-    assert(instr.isFunctionParameter);
-    assert(instr.hasUses);
+  void visitFunctionParameter(Parameter instr) {
     // The CFG passes all function type arguments in a single parameter, but
     // the wasm function has a separate `_Type` parameter for each of them.
     // Uses of the type parameters load them directly from those wasm
@@ -224,7 +310,9 @@ final class ProdWasmInstructionLowerer
     // Build each non-constant type argument once and store it in a local, so
     // all users of this instruction can share it.
     final locals = <w.Local?>[];
-    final typeType = translator.types.nonNullableTypeType;
+    final typeType = gen.localAllocator.needsDefaultableLocal(instr)
+        ? translator.types.nonNullableTypeType.withNullability(true)
+        : translator.types.nonNullableTypeType;
     for (final typeArgument in instr.types) {
       if (translator.types.isTypeConstant(typeArgument)) {
         locals.add(null);
@@ -248,6 +336,18 @@ final class ProdWasmInstructionLowerer
     b.local_get(local);
     translator.convertType(b, local.type, translator.types.nonNullableTypeType);
     return translator.types.nonNullableTypeType;
+  }
+
+  @override
+  void emitThrowException(Definition operand) {
+    final operandLocal = gen.getLocal(operand);
+    b.local_get(operandLocal);
+    translator.convertType(b, operandLocal.type, translator.topTypeNonNullable);
+    translator.callReference(
+      translator.errorThrowWithCurrentStackTrace.reference,
+      b,
+    );
+    b.unreachable();
   }
 
   @override
@@ -366,7 +466,16 @@ final class ProdWasmInstructionLowerer
             final local = locals[i];
             // [visitTypeArguments] stored those in locals with `null` element
             // placeholders where constant types should be pushed instead.
-            local == null ? _pushConstantType(types[i]) : b.local_get(local);
+            if (local == null) {
+              _pushConstantType(types[i]);
+            } else {
+              b.local_get(local);
+              translator.convertType(
+                b,
+                local.type,
+                translator.types.nonNullableTypeType,
+              );
+            }
           }
 
         default:

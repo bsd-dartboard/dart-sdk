@@ -33,6 +33,7 @@ import 'package:analyzer/src/dart/constant/value.dart';
 import 'package:analyzer/src/dart/element/annotation_target.dart';
 import 'package:analyzer/src/dart/element/class_hierarchy.dart';
 import 'package:analyzer/src/dart/element/display_string_builder.dart';
+import 'package:analyzer/src/dart/element/extensions.dart';
 import 'package:analyzer/src/dart/element/field_name_non_promotability_info.dart';
 import 'package:analyzer/src/dart/element/inheritance_manager3.dart';
 import 'package:analyzer/src/dart/element/member.dart';
@@ -205,9 +206,13 @@ class ClassElementImpl extends InterfaceElementImpl implements ClassElement {
     });
   }
 
+  @override
   @trackedDirectly
-  List<InterfaceElementImpl> get directSubtypesOfSealed {
-    assert(isSealed);
+  List<InterfaceElementImpl>? get directSubtypesOfSealed {
+    if (!isSealed) {
+      return null;
+    }
+
     globalResultRequirements?.record_classElement_directSubtypesOfSealed(
       element: this,
     );
@@ -250,7 +255,7 @@ class ClassElementImpl extends InterfaceElementImpl implements ClassElement {
           }
         }
       }
-      return subclasses;
+      return List<InterfaceElementImpl>.unmodifiable(subclasses);
     });
   }
 
@@ -1364,15 +1369,34 @@ mixin DeferredMembersReadingMixin {
   }
 
   void ensureReadMembers() {
-    if (_readMembersCallback case var callback?) {
-      _readMembersCallback = null;
-      callback();
+    if (_readMembersCallback != null || _applyMembersOffsets != null) {
+      _readMembers();
     }
+  }
 
-    if (_applyMembersOffsets case var callback?) {
-      _applyMembersOffsets = null;
-      callback();
-    }
+  /// Reads the members, and applies their offsets.
+  ///
+  /// Separate from [ensureReadMembers], which is called very often, so that
+  /// only actual reading allocates the closure below.
+  void _readMembers() {
+    // What the reader uses to restore the members is not a dependency of the
+    // library being analyzed: the getter that asked for the members records
+    // the requirement, and what the members derive from other elements is in
+    // the IDs of this element.
+    globalResultRequirements.untracked(
+      reason: 'Reading members from a bundle',
+      operation: () {
+        if (_readMembersCallback case var callback?) {
+          _readMembersCallback = null;
+          callback();
+        }
+
+        if (_applyMembersOffsets case var callback?) {
+          _applyMembersOffsets = null;
+          callback();
+        }
+      },
+    );
   }
 }
 
@@ -1415,14 +1439,30 @@ mixin DeferredResolutionReadingMixin {
 
     if (_readResolutionCallback case var callback?) {
       _readResolutionCallback = null;
-      callback();
-
-      // The callback read all AST nodes, apply offsets.
-      if (_applyResolutionConstantOffsets case var callback?) {
-        _applyResolutionConstantOffsets = null;
-        callback();
-      }
+      _readResolution(callback);
     }
+  }
+
+  /// Reads the resolution with [callback].
+  ///
+  /// Separate from [_ensureReadResolution], which is called very often, so
+  /// that only actual reading allocates the closure below.
+  void _readResolution(void Function() callback) {
+    // What the reader uses to restore the data is not a dependency of the
+    // library being analyzed: the dependencies of the data were recorded
+    // when the element model was built.
+    globalResultRequirements.untracked(
+      reason: 'Reading resolution from a bundle',
+      operation: () {
+        callback();
+
+        // The callback read all AST nodes, apply offsets.
+        if (_applyResolutionConstantOffsets case var callback?) {
+          _applyResolutionConstantOffsets = null;
+          callback();
+        }
+      },
+    );
   }
 }
 
@@ -1837,7 +1877,7 @@ class ElementAnnotationImpl
   @override
   Element? get element {
     return switch (annotationAst.expression) {
-      ConstructorInvocationImpl(:var constructorReference) =>
+      TypeQualifiedConstructorInvocationImpl(:var constructorReference) =>
         constructorReference.element,
       ConstructorTearOffImpl(:var element) => element,
       // TODO(scheglov): `@C` resolves to the class, not to a constructor.
@@ -5595,47 +5635,32 @@ sealed class InstanceElementImpl extends ElementImpl
   }
 
   @override
-  @trackedDirectlyOpaque
+  @trackedIndirectly
   GetterElement? lookUpGetter({
     required String name,
     required LibraryElement library,
   }) {
-    globalResultRequirements?.recordOpaqueApiUse(
-      kindId: RequirementFailureKindId.opaqueLookUpGetter,
-      target: this,
-      method: 'lookUpGetter',
-    );
     return _implementationsOfGetter(name)
             .firstWhereOrNull((getter) => getter.isAccessibleIn(library))
         as GetterElement?;
   }
 
   @override
-  @trackedDirectlyOpaque
+  @trackedIndirectly
   MethodElement? lookUpMethod({
     required String name,
     required LibraryElement library,
   }) {
-    globalResultRequirements?.recordOpaqueApiUse(
-      kindId: RequirementFailureKindId.opaqueLookUpMethod,
-      target: this,
-      method: 'lookUpMethod',
-    );
     return _implementationsOfMethod(name)
         .firstWhereOrNull((method) => method.isAccessibleIn(library));
   }
 
   @override
-  @trackedDirectlyOpaque
+  @trackedIndirectly
   SetterElement? lookUpSetter({
     required String name,
     required LibraryElement library,
   }) {
-    globalResultRequirements?.recordOpaqueApiUse(
-      kindId: RequirementFailureKindId.opaqueLookUpSetter,
-      target: this,
-      method: 'lookUpSetter',
-    );
     return _implementationsOfSetter(name)
             .firstWhereOrNull((setter) => setter.isAccessibleIn(library))
         as SetterElement?;
@@ -6518,6 +6543,9 @@ mixin InternalFieldElement on InternalPropertyInducingElement
   FieldElementImpl get baseElement;
 
   @override
+  InternalFieldFormalParameterElement? get declaringFormalParameter;
+
+  @override
   FieldFragmentImpl get firstFragment;
 
   @override
@@ -6536,6 +6564,9 @@ mixin InternalFieldFormalParameterElement on InternalFormalParameterElement
   FormalParameterDeclarationForm get declarationForm {
     return FormalParameterDeclarationForm.fieldFormal;
   }
+
+  @override
+  InternalFieldFormalParameterElement substitute(MapSubstitution substitution);
 }
 
 mixin InternalFormalParameterElement on InternalVariableElement
@@ -6940,8 +6971,15 @@ class LibraryElementImpl extends ElementImpl
   @trackedIndirectly
   late TypeSystemImpl typeSystem;
 
+  /// Set once, when the library is linked, or read from its bundle.
   @trackedInternal
-  late List<ExportEntry> exportEntries;
+  late final List<ExportEntry> exportEntries;
+
+  /// The [exportEntries] indexed by name, built on first use.
+  @trackedInternal
+  late final ExportEntryIndex exportEntryIndex = ExportEntryIndex(
+    exportEntries,
+  );
 
   /// The union of names for all searchable elements in this library.
   @trackedInternal
@@ -11753,6 +11791,12 @@ class TypeParameterElementImpl extends ElementImpl
             computeVarianceInType(formalParameter.type),
           ),
         );
+      }
+      return result;
+    } else if (type is RecordTypeImpl) {
+      var result = shared.Variance.unrelated;
+      for (var field in type.fields) {
+        result = result.meet(computeVarianceInType(field.type));
       }
       return result;
     }

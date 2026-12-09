@@ -13880,6 +13880,35 @@ parseError = DiagnosticWithArguments(
   expectedTypes: [ExpectedType.string],
 );
 
+/// No parameters.
+const DiagnosticWithoutArguments partAcrossLibDirectory =
+    DiagnosticWithoutArgumentsImpl(
+      name: 'part_across_lib_directory',
+      problemMessage:
+          "The included file and the file that includes it must both be inside "
+          "'lib', or both outside of it.",
+      correctionMessage:
+          "Try moving the included file, or including a different file.",
+      type: DiagnosticType.COMPILE_TIME_ERROR,
+      uniqueName: 'part_across_lib_directory',
+      expectedTypes: [],
+    );
+
+/// No parameters.
+const DiagnosticWithoutArguments
+partInDifferentPackage = DiagnosticWithoutArgumentsImpl(
+  name: 'part_in_different_package',
+  problemMessage:
+      "The included file must be in the same package as the file that includes "
+      "it.",
+  correctionMessage:
+      "Try moving the included file to this package, or including a "
+      "different file.",
+  type: DiagnosticType.COMPILE_TIME_ERROR,
+  uniqueName: 'part_in_different_package',
+  expectedTypes: [],
+);
+
 /// Parameters:
 /// String expectedName: the URI of the including file, or the name of the
 ///                      library
@@ -13904,6 +13933,19 @@ partOfDifferentLibrary = DiagnosticWithArguments(
   withArguments: _withArgumentsPartOfDifferentLibrary,
   expectedTypes: [ExpectedType.string, ExpectedType.string],
 );
+
+/// No parameters.
+const DiagnosticWithoutArguments partOfDirectiveNotFirst =
+    DiagnosticWithoutArgumentsImpl(
+      name: 'part_of_directive_not_first',
+      problemMessage:
+          "The part-of directive must appear before all other directives.",
+      correctionMessage:
+          "Try moving the part-of directive before any other directives.",
+      type: DiagnosticType.SYNTACTIC_ERROR,
+      uniqueName: 'part_of_directive_not_first',
+      expectedTypes: [],
+    );
 
 /// No parameters.
 const DiagnosticWithoutArguments partOfName = DiagnosticWithoutArgumentsImpl(
@@ -13932,10 +13974,9 @@ partOfNonPart = DiagnosticWithArguments(
 );
 
 /// Parameters:
-/// String libraryName: the non-matching actual library name from the "part
-///                     of" declaration
+/// String partOfName: the library name from the "part of" directive
 const DiagnosticWithArguments<
-  LocatableDiagnostic Function({required String libraryName})
+  LocatableDiagnostic Function({required String partOfName})
 >
 partOfUnnamedLibrary = DiagnosticWithArguments(
   name: 'part_of_unnamed_library',
@@ -13951,6 +13992,17 @@ partOfUnnamedLibrary = DiagnosticWithArguments(
   withArguments: _withArgumentsPartOfUnnamedLibrary,
   expectedTypes: [ExpectedType.string],
 );
+
+/// No parameters.
+const DiagnosticWithoutArguments partWithLibraryDirective =
+    DiagnosticWithoutArgumentsImpl(
+      name: 'part_with_library_directive',
+      problemMessage: "A part can't have a library directive.",
+      correctionMessage: "Try removing the library directive.",
+      type: DiagnosticType.SYNTACTIC_ERROR,
+      uniqueName: 'part_with_library_directive',
+      expectedTypes: [],
+    );
 
 /// Parameters:
 /// String path: the path to the dependency as given in the file.
@@ -22725,9 +22777,9 @@ LocatableDiagnostic _withArgumentsPartOfNonPart({required String uriStr}) {
 }
 
 LocatableDiagnostic _withArgumentsPartOfUnnamedLibrary({
-  required String libraryName,
+  required String partOfName,
 }) {
-  return LocatableDiagnosticImpl(diag.partOfUnnamedLibrary, [libraryName]);
+  return LocatableDiagnosticImpl(diag.partOfUnnamedLibrary, [partOfName]);
 }
 
 LocatableDiagnostic _withArgumentsPathDoesNotExist({required String path}) {

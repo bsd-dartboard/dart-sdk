@@ -118,11 +118,15 @@ abstract class ContextManager {
 
   /// Change the set of paths which should be used as starting points to
   /// determine the context directories.
+  ///
+  /// If [forceRebuild] is `true`, the contexts will be rebuilt even if the
+  /// roots have not changed.
   Future<void> setRoots(
     List<String> includedPaths,
     List<String> excludedPaths,
-    String reason,
-  );
+    String reason, {
+    bool forceRebuild = false,
+  });
 }
 
 /// Callback interface used by [ContextManager] to (a) request that contexts be
@@ -270,6 +274,13 @@ class ContextManagerImpl implements ContextManager {
   /// Whether to enable fine-grained dependencies.
   final bool withFineDependencies;
 
+  /// Whether to build the search index for analyzed units.
+  ///
+  /// The index is only consumed by the `search` server domain (and a few
+  /// IDE-only assists). Batch clients such as `dart analyze` disable the
+  /// search feature and never query the index, so building it is wasted work.
+  final bool enableIndex;
+
   /// Information about the current/last queued context rebuild.
   ///
   /// This is used when a new build is requested to cancel any in-progress
@@ -291,6 +302,7 @@ class ContextManagerImpl implements ContextManager {
     this.callbacks = const NoopContextManagerCallbacks(),
     required bool enableBlazeWatcher,
     this.withFineDependencies = false,
+    required this.enableIndex,
   }) : pathContext = resourceProvider.pathContext {
     if (enableBlazeWatcher) {
       blazeWatcherService = BlazeFileWatcherService(
@@ -379,14 +391,16 @@ class ContextManagerImpl implements ContextManager {
 
   /// Updates the analysis roots and waits for the contexts to rebuild.
   ///
-  /// If the roots have not changed, exits early without performing any work.
+  /// Unless [forceRebuild] is `true`, exits early without performing any work
+  /// if the roots have not changed.
   @override
   Future<void> setRoots(
     List<String> includedPaths,
     List<String> excludedPaths,
-    String reason,
-  ) async {
-    if (_rootsAreUnchanged(includedPaths, excludedPaths)) {
+    String reason, {
+    bool forceRebuild = false,
+  }) async {
+    if (!forceRebuild && _rootsAreUnchanged(includedPaths, excludedPaths)) {
       return;
     }
 
@@ -722,7 +736,7 @@ class ContextManagerImpl implements ContextManager {
           excludedPaths: excludedPaths,
           byteStore: _byteStore,
           drainStreams: false,
-          enableIndex: true,
+          enableIndex: enableIndex,
           performanceLog: _performanceLog,
           resourceProvider: resourceProvider,
           scheduler: _scheduler,

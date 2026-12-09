@@ -4266,6 +4266,17 @@ forInLoopTypeNotIterable:
       for (int i in list) {}
     }
 
+forInLoopTypeNotIterableNullability:
+  parameters:
+    Type actualType: The type of the iterable, which can be null.
+    Type expectedType: The type that was required.
+  problemMessage: "The type '#actualType' used in the 'for' loop must implement '#expectedType', but it can be 'null'."
+  correctionMessage: "Try checking that the value isn't 'null' before using it in the 'for' loop."
+  script: |
+    method(List<int>? list) {
+      for (int i in list) {}
+    }
+
 initializingFormalTypeMismatch:
   parameters:
     Name parameterName: The name of the parameter with a type mismatch.
@@ -6146,13 +6157,6 @@ jsInteropFunctionToJSNamedParameters:
   problemMessage: "Functions converted via '#conversion' cannot declare named parameters."
   correctionMessage: "Remove the declared named parameters from the function."
 
-jsInteropFunctionToJSReturnFutureOptionalParameters:
-  parameters:
-    String conversion: The "toJS" conversion in use.
-    Type type: The Future return type.
-  problemMessage: "Functions converted via '#conversion' that return '#type' cannot declare optional parameters."
-  correctionMessage: "Remove the declared optional parameters from the function."
-
 jsInteropFunctionToJSRequiresStaticType:
   parameters:
     String conversion: The "toJS" conversion in use.
@@ -6171,7 +6175,7 @@ jsInteropFunctionToJSTypeViolation:
     String conversion: The "toJS" conversion in use.
     String typeWithDiasllowedPartsHighlighted: The function type, with disallowed types surrounded by asterisks.
   problemMessage: "Function converted via '#conversion' contains invalid types in its function signature: '#typeWithDiasllowedPartsHighlighted'."
-  correctionMessage: "Use one of these valid types instead: JS types from 'dart:js_interop', ExternalDartReference, void, bool, num, double, int, String, extension types that erase to one of these types, '@staticInterop' types, 'dart:html' types when compiling to JS, or a type parameter that is a subtype of a valid non-primitive type. If the return type is a Future, then the result type must be a subtype of 'JSAny?' or 'void'."
+  correctionMessage: "Use one of these valid types instead: JS types from 'dart:js_interop', ExternalDartReference, void, bool, num, double, int, String, extension types that erase to one of these types, '@staticInterop' types, 'dart:html' types when compiling to JS, or a type parameter that is a subtype of a valid non-primitive type."
 
 jsInteropInvalidStaticClassMemberName:
   parameters: none
@@ -7633,10 +7637,6 @@ awaitOfExtensionTypeNotFuture:
   script: |
     extension type E(num foo) { test(E e) async { await e; } }
 
-futureTypeMustBeSubtypeOfJSAnyForConversionToJSPromise:
-  parameters: none
-  problemMessage: "Calling 'toJS' on a function returning 'Future<T>' requires 'T' to be a subtype of 'JSAny?' or 'void'."
-
 namedParametersInExtensionTypeDeclaration:
   parameters: none
   problemMessage: "Extension type declarations can't have named parameters."
@@ -7819,18 +7819,6 @@ partOfName:
       part 'lib.dart';
     lib.dart: |
       part of lib;
-
-partWithLibraryDirective:
-  parameters: none
-  problemMessage: "A part cannot have a library directive."
-  correctionMessage: "Try removing the library directive."
-  script:
-    main.dart: |
-      library lib;
-      part 'lib.dart';
-    lib.dart: |
-      library;
-      part of 'main.dart';
 
 fieldInitializedPrimaryConstructorDuplicateContext:
   parameters: none

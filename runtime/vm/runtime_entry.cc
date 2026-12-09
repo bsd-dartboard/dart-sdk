@@ -113,6 +113,10 @@ DEFINE_FLAG(bool,
             false,
             "Print additional details about stack overflow.");
 DEFINE_FLAG(bool, gc_at_throw, false, "Run evacuating GC at throw and rethrow");
+DEFINE_FLAG(bool,
+            gc_at_single_step,
+            false,
+            "Run evacuating GC at each single step of the debugger");
 
 DECLARE_FLAG(int, reload_every);
 DECLARE_FLAG(bool, reload_every_optimized);
@@ -3047,6 +3051,12 @@ DEFINE_RUNTIME_ENTRY(SingleStepHandler, 0) {
 #if defined(PRODUCT) || defined(DART_PRECOMPILED_RUNTIME)
   UNREACHABLE();
 #else
+  if (FLAG_gc_at_single_step) {
+    thread->isolate_group()->heap()->CollectGarbage(thread, GCType::kEvacuate,
+                                                    GCReason::kDebugging);
+    thread->isolate_group()->heap()->CollectAllGarbage(GCReason::kDebugging,
+                                                       /*compact=*/true);
+  }
   const Error& error =
       Error::Handle(zone, isolate->debugger()->PauseStepping());
   ThrowIfError(error);
@@ -3928,7 +3938,8 @@ void PatchableCallHandler::UpdateICDataWithTarget(
                       : StaticTypeExactnessState::Compute(
                             Type::Cast(AbstractType::Handle(
                                 ic_data.receivers_static_type())),
-                            receiver());
+                            receiver())
+                            .CollapseSuperTypeExactness();
     }
 #endif  // !defined(DART_PRECOMPILED_RUNTIME)
     ic_data.EnsureHasReceiverCheck(receiver().GetClassId(), target_function,
@@ -3975,7 +3986,7 @@ void PatchableCallHandler::ReturnJIT(const Code& stub,
 void PatchableCallHandler::ReturnJITorAOT(const Code& stub,
                                           const Object& data,
                                           const Function& target) {
-#if defined(DART_PRECOMPILED_MODE)
+#if defined(DART_PRECOMPILED_RUNTIME)
   ReturnAOT(stub, data);
 #else
   ReturnJIT(stub, data, target);

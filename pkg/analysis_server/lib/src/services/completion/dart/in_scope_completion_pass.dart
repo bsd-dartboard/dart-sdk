@@ -302,7 +302,10 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
       if (parent == null) {
         return;
       }
-      collector.completionLocation = _locationFor(node, isNamed: false);
+      collector.completionLocation = CompletionLocation.argumentList(
+        node,
+        isNamed: false,
+      );
       // Compute the index of the positional argument that the user might be
       // trying to complete.
       var arguments = node.arguments;
@@ -368,7 +371,10 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
             canSuggestConst: !isFunctionType,
           );
         } else {
-          collector.completionLocation = _locationFor(node, isNamed: true);
+          collector.completionLocation = CompletionLocation.argumentList(
+            node,
+            isNamed: true,
+          );
         }
         // Suggest the names of all named parameters that are not already in the
         // argument list.
@@ -553,9 +559,8 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
 
   @override
   void visitBinaryExpression(BinaryExpression node) {
-    var operator = node.operator.lexeme;
     collector.completionLocation =
-        CompletionLocation.binaryExpressionRightOperand(operator);
+        CompletionLocation.binaryExpressionRightOperand(node.operator.type);
     _forExpression(node, mustBeNonVoid: true);
   }
 
@@ -575,6 +580,9 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
     var previousStatement = node.statements.elementBefore(offset);
     if (previousStatement is TryStatement) {
       if (previousStatement.finallyBlock == null) {
+        collector.completionLocation = previousStatement.catchClauses.isEmpty
+            ? CompletionLocation.tryStatementTry
+            : CompletionLocation.tryStatementCatch;
         // TODO(brianwilkerson): Consider adding `on ^ {}`, `catch (e) {^}`, and
         //  `finally {^}`.
         keywordHelper.addKeyword(Keyword.ON);
@@ -586,8 +594,9 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
           return;
         }
       }
-    } else if (previousStatement is IfStatement &&
-        previousStatement.elseKeyword == null) {
+    } else if (previousStatement != null &&
+        previousStatement.canHaveTrailingElse) {
+      collector.completionLocation = CompletionLocation.ifStatementAfterThen;
       keywordHelper.addKeyword(Keyword.ELSE);
     }
     _forStatement(node);
@@ -1125,6 +1134,9 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
         var previousStatement = statements[index - 1];
         if (previousStatement is TryStatement &&
             previousStatement.finallyBlock == null) {
+          collector.completionLocation = previousStatement.catchClauses.isEmpty
+              ? CompletionLocation.tryStatementTry
+              : CompletionLocation.tryStatementCatch;
           keywordHelper.addTryClauseKeywords(canHaveFinally: true);
           if (previousStatement.catchClauses.isEmpty) {
             // Don't suggest a new statement because the `try` statement is
@@ -1198,8 +1210,6 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
   @override
   void visitExportDirective(ExportDirective node) {
     if (offset <= node.exportKeyword.end) {
-      collector.completionLocation =
-          CompletionLocation.compilationUnitDirective;
       _forCompilationUnitMemberBefore(node);
     } else if (offset <= node.uri.offset) {
       return;
@@ -1963,8 +1973,6 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
   @override
   void visitImportDirective(ImportDirective node) {
     if (offset <= node.importKeyword.end) {
-      collector.completionLocation =
-          CompletionLocation.compilationUnitDirective;
       _forCompilationUnitMemberBefore(node);
     } else if (offset <= node.uri.offset) {
       return;
@@ -2110,8 +2118,12 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
     if (offset >= node.end) {
       var unit = node.parent;
       if (unit is CompilationUnit) {
-        _forDirective(unit, node);
         var (before: _, :after) = unit.membersBeforeAndAfterMember(node);
+        _forDirective(
+          unit,
+          before: node,
+          after: after is Directive ? after : null,
+        );
         if (after is CompilationUnitMember?) {
           _forCompilationUnitDeclaration(unit);
         }
@@ -2229,12 +2241,15 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
         var parent = node.parent;
         var mustBeNonVoid = false;
         if (parent is ArgumentList) {
-          collector.completionLocation = _locationFor(parent, isNamed: false);
+          collector.completionLocation = CompletionLocation.argumentList(
+            parent,
+            isNamed: false,
+          );
           mustBeNonVoid = true;
         } else if (parent is NamedArgument) {
           var grandparent = parent.parent;
           if (grandparent is ArgumentList) {
-            collector.completionLocation = _locationFor(
+            collector.completionLocation = CompletionLocation.argumentList(
               grandparent,
               isNamed: true,
             );
@@ -2341,7 +2356,7 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
     if (offset <= node.name.end) {
       switch (node.parent) {
         case ArgumentList argumentList:
-          collector.completionLocation = _locationFor(
+          collector.completionLocation = CompletionLocation.argumentList(
             argumentList,
             isNamed: true,
           );
@@ -2387,10 +2402,8 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
     } else if (offset >= node.colon.end) {
       var inArgumentList = node.parent is ArgumentList;
       if (inArgumentList) {
-        collector.completionLocation = CompletionLocation.argumentList(
-          'method',
-          isNamed: true,
-        );
+        collector.completionLocation =
+            CompletionLocation.argumentListMethodNamed;
       }
       var parameterType =
           node.correspondingParameter?.type ?? DynamicTypeImpl.instance;
@@ -2518,8 +2531,6 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
   @override
   void visitPartDirective(PartDirective node) {
     if (offset <= node.partKeyword.end) {
-      collector.completionLocation =
-          CompletionLocation.compilationUnitDirective;
       _forCompilationUnitMemberBefore(node);
     }
   }
@@ -2527,8 +2538,6 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
   @override
   void visitPartOfDirective(PartOfDirective node) {
     if (offset <= node.partKeyword.end) {
-      collector.completionLocation =
-          CompletionLocation.compilationUnitDirective;
       _forCompilationUnitMemberBefore(node);
     }
   }
@@ -2573,18 +2582,19 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
       }
     } else if (name.name == null) {
       collector.completionLocation = CompletionLocation.patternFieldPattern;
-      var parent = node.thisOrAncestorOfType<PatternVariableDeclarationImpl>();
-      if (parent == null) {
+      // `final`/`var` are only valid in matching (`GuardedPattern`) contexts,
+      // not in declaration (`PatternVariableDeclaration`,
+      // `ForEachPartsWithPattern`) or assignment (`PatternAssignment`)
+      // contexts, and type annotations are invalid in `PatternAssignment`.
+      var patternContext = (node.pattern as DartPatternImpl).patternContext;
+      var isKeywordNeeded = patternContext is GuardedPattern;
+      if (isKeywordNeeded) {
         _forVariablePattern();
-      }
-      var isKeywordNeeded = false;
-      if (node.thisOrAncestorOfType<GuardedPattern>() != null) {
-        isKeywordNeeded = true;
       }
       _forPatternFieldName(
         name,
         isKeywordNeeded: isKeywordNeeded,
-        isTypeNeeded: true,
+        isTypeNeeded: patternContext is! PatternAssignment,
       );
     } else {
       collector.completionLocation = CompletionLocation.patternFieldPattern;
@@ -2619,7 +2629,7 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
   void visitPostfixExpression(PostfixExpression node) {
     var type = node.operator.type;
     collector.completionLocation = CompletionLocation.prefixExpressionOperand(
-      type.lexeme,
+      type,
     );
     _forExpression(
       node,
@@ -3124,7 +3134,7 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
         offset <= operand.end) {
       collector.completionLocation =
           CompletionLocation.relationalPatternOperatorOperand(
-            node.operator.lexeme,
+            node.operator.type,
           );
       _forExpression(node);
     }
@@ -3280,8 +3290,14 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
     var endToken = expression.endToken;
     if (endToken == expression.beginToken || endToken.isSynthetic) {
       // The user is completing in the expression.
+      // Pattern-binding cases bring pattern variables into scope in the case
+      // expression, changing the expected suggestion distribution compared to
+      // cases that do not declare any variables.
       collector.completionLocation =
-          CompletionLocation.switchExpressionCaseExpression;
+          node.guardedPattern.pattern.hasDeclaredVariable
+          ? CompletionLocation
+                .switchExpressionCaseExpressionWithPatternVariables
+          : CompletionLocation.switchExpressionCaseExpression;
       var type =
           _computeContextType(node.expression) ?? DynamicTypeImpl.instance;
       _forExpression(
@@ -3355,7 +3371,7 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
       if (coveringNode case NamedType type) {
         switch (type.parent) {
           case DeclaredVariablePattern():
-            //collector.completionLocation = 'DeclaredVariablePattern_type';
+            //collector.completionLocation = CompletionLocation.declaredVariablePatternType;
             type.accept(this);
             return;
           case ObjectPattern():
@@ -3480,7 +3496,9 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
     var parent = node.parent;
     if (parent is CompilationUnit) {
       var (:before, after: _) = parent.membersBeforeAndAfterMember(node);
-      if (before == null || before is Directive) {
+      if (before == null) {
+        collector.completionLocation = CompletionLocation.compilationUnitStart;
+      } else if (before is Directive) {
         collector.completionLocation =
             CompletionLocation.compilationUnitDirective;
       } else {
@@ -3498,8 +3516,13 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
       _forStatement(node);
     } else if (offset >= node.body.end) {
       var finallyKeyword = node.finallyKeyword;
+      var catchClauses = node.catchClauses;
+      var isBeforeFirstCatch =
+          catchClauses.isEmpty || offset <= catchClauses.first.offset;
       if (finallyKeyword == null) {
-        var catchClauses = node.catchClauses;
+        collector.completionLocation = isBeforeFirstCatch
+            ? CompletionLocation.tryStatementTry
+            : CompletionLocation.tryStatementCatch;
         var lastClause = catchClauses.lastOrNull;
         if (lastClause == null) {
           keywordHelper.addTryClauseKeywords(canHaveFinally: true);
@@ -3509,6 +3532,9 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
           );
         }
       } else if (offset < finallyKeyword.offset) {
+        collector.completionLocation = isBeforeFirstCatch
+            ? CompletionLocation.tryStatementTry
+            : CompletionLocation.tryStatementCatch;
         keywordHelper.addTryClauseKeywords(canHaveFinally: false);
       }
     }
@@ -3918,13 +3944,17 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
     TypedLiteral literal,
     NodeList<CollectionElement> elements,
   ) {
+    var canHaveTrailingElse = elements.canHaveTrailingElseAt(offset);
+    if (canHaveTrailingElse) {
+      collector.completionLocation = CompletionLocation.ifElementAfterThen;
+    }
     var mustBeStatic = literal.inStaticContext;
     var mustBeConst = literal.inConstantContext;
     // TODO(FMorschel): Consider the type of the collection to further
     //  constrain the suggestions (like `null`).
     keywordHelper.addCollectionElementKeywords(
       literal,
-      elements,
+      canHaveTrailingElse: canHaveTrailingElse,
       mustBeConst: mustBeConst,
       mustBeStatic: mustBeStatic,
     );
@@ -3975,13 +4005,18 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
     CompilationUnit unit,
     ({AstNode? before, AstNode? after}) surroundingMembers,
   ) {
-    var before = surroundingMembers.before;
+    var (:before, :after) = surroundingMembers;
     if (before is Directive?) {
-      collector.completionLocation =
-          CompletionLocation.compilationUnitDirective;
-      _forDirective(unit, before);
+      collector.completionLocation = before == null
+          ? CompletionLocation.compilationUnitStart
+          : CompletionLocation.compilationUnitDirective;
+      _forDirective(
+        unit,
+        before: before,
+        after: after is Directive ? after : null,
+      );
     }
-    if (surroundingMembers.after is CompilationUnitMember?) {
+    if (after is CompilationUnitMember?) {
       collector.completionLocation ??=
           CompletionLocation.compilationUnitDeclaration;
       _forCompilationUnitDeclaration(unit);
@@ -4061,10 +4096,14 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
   }
 
   /// Adds the suggestions that are appropriate when the selection is at the
-  /// beginning of a directive. The [before] directive is the directive before
-  /// the one being added.
-  void _forDirective(CompilationUnit unit, Directive? before) {
-    keywordHelper.addDirectiveKeywords(unit, before);
+  /// beginning of a directive. The [before] and [after] directives are the
+  /// directives immediately before and after the one being added.
+  void _forDirective(
+    CompilationUnit unit, {
+    required Directive? before,
+    required Directive? after,
+  }) {
+    keywordHelper.addDirectiveKeywords(unit, before: before, after: after);
   }
 
   /// Adds the suggestions that are appropriate when the selection is at the
@@ -4187,11 +4226,11 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
       // inserted synthetic tokens, preventing that from working.
       switch (precedingStatement) {
         // TODO(brianwilkerson): Add support for other kinds of declarations.
-        case IfStatement declaration:
-          if (declaration.elseKeyword == null) {
-            keywordHelper.addKeyword(Keyword.ELSE);
-            return false;
-          }
+        case Statement(canHaveTrailingElse: true):
+          collector.completionLocation =
+              CompletionLocation.ifStatementAfterThen;
+          keywordHelper.addKeyword(Keyword.ELSE);
+          return false;
         case TryStatement declaration:
           if (declaration.finallyBlock == null) {
             visitTryStatement(declaration);
@@ -4599,28 +4638,6 @@ class InScopeCompletionPass extends SimpleAstVisitor<void> {
       }
     }
     return false;
-  }
-
-  /// Returns the `completionLocation` for an argument in the [argumentList].
-  ///
-  /// The location encodes whether the argument [isNamed].
-  String _locationFor(ArgumentList argumentList, {required bool isNamed}) {
-    var parent = argumentList.parent;
-    var context = switch (parent) {
-      Annotation() => 'annotation',
-      EnumConstantArguments() => 'enumConstantArguments',
-      ExtensionOverride() => 'extensionOverride',
-      FunctionExpressionInvocation() => 'function',
-      InstanceCreationExpression() =>
-        // TODO(brianwilkerson): Enable this case for better relevance.
-        //        flutter.isWidgetType(parent.staticType) ? 'widgetConstructor' :
-        'constructor',
-      MethodInvocation() => 'method',
-      RedirectingConstructorInvocation() => 'constructorRedirect',
-      SuperConstructorInvocation() => 'constructorRedirect',
-      _ => '',
-    };
-    return CompletionLocation.argumentList(context, isNamed: isNamed);
   }
 
   DartType? _resolveFutureOrType(DartType? contextType) {

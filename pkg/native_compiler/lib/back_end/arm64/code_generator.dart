@@ -950,46 +950,13 @@ final class Arm64CodeGenerator extends CodeGenerator {
     PhysicalRegister? reg,
     int? stackOffset, {
     required bool insideDummyExitFrame,
+    required bool isVarArg,
   }) {
+    assert(!isVarArg || (reg == null && stackOffset != null));
     assert(reg != null || stackOffset != null);
     if (reg != null) {
       assert(reg == src);
-      switch (type) {
-        case .int8:
-          _asm.sxtb(reg as Register, src as Register);
-        case .int16:
-          _asm.sxth(reg as Register, src as Register);
-        case .int32:
-          _asm.sxtw(reg as Register, src as Register);
-        case .uint8:
-          _asm.uxtb(reg as Register, src as Register);
-        case .uint16:
-          _asm.uxth(reg as Register, src as Register);
-        case .uint32:
-          // 32-bit move zero-extends the value.
-          _asm.movw(reg as Register, src as Register);
-        case .int64 || .uint64 || .pointer:
-          break;
-        case .float32:
-          _asm.fcvt(reg as FPRegister, reg, .s64, .s32);
-        case .float64:
-          break;
-        case .boolean:
-          // Convert Dart bool to 0 or 1.
-          // Bool value bit is 0 for true and 1 for false.
-          _asm.tst(
-            reg as Register,
-            Immediate(1 << boolValueBitPosition(log2wordSize)),
-          );
-          _asm.cset(reg, .equal);
-        case .compound:
-          _asm.unimplemented('Unimplemented: FFI compound argument');
-          return;
-        case .handle:
-          throw 'Handle arguments should be passed separately';
-        case .voidType:
-          throw 'Unexpected void argument';
-      }
+      _convertFfiArgument(type, reg, reg);
     } else {
       final scratchReg = type.isFloatingPoint ? fpTempReg : tempReg;
       if (src is! PhysicalRegister) {
@@ -1012,17 +979,10 @@ final class Arm64CodeGenerator extends CodeGenerator {
         src = scratchReg;
       }
       switch (type) {
-        case .float32:
-          _asm.fcvt(scratchReg as FPRegister, src as FPRegister, .s64, .s32);
-          src = scratchReg;
-        case .boolean:
-          // Convert Dart bool to 0 or 1.
-          // Bool value bit is 0 for true and 1 for false.
-          _asm.tst(
-            src as Register,
-            Immediate(1 << boolValueBitPosition(log2wordSize)),
-          );
-          _asm.cset(scratchReg as Register, .equal);
+        case .float32 || .boolean:
+        case .int8 || .int16 || .int32 || .uint8 || .uint16 || .uint32
+            when isVarArg:
+          _convertFfiArgument(type, src, scratchReg);
           src = scratchReg;
         case .compound:
           _asm.unimplemented('Unimplemented: FFI compound argument');
@@ -1031,7 +991,9 @@ final class Arm64CodeGenerator extends CodeGenerator {
           throw 'Handle arguments should be passed separately';
         default:
       }
-      final operandSize = type.operandSize;
+      final operandSize = (isVarArg && !type.isFloatingPoint)
+          ? OperandSize.s64
+          : type.operandSize;
       if (type.isFloatingPoint) {
         _asm.fstr(
           src as FPRegister,
@@ -1045,6 +1007,54 @@ final class Arm64CodeGenerator extends CodeGenerator {
           operandSize,
         );
       }
+    }
+  }
+
+  /// Convert FFI call argument from Dart representation in [src] to its
+  /// native representation in [dst] register.
+  void _convertFfiArgument(
+    FfiType type,
+    PhysicalRegister src,
+    PhysicalRegister dst,
+  ) {
+    switch (type) {
+      case .int8:
+        _asm.sxtb(dst as Register, src as Register);
+      case .int16:
+        _asm.sxth(dst as Register, src as Register);
+      case .int32:
+        _asm.sxtw(dst as Register, src as Register);
+      case .uint8:
+        _asm.uxtb(dst as Register, src as Register);
+      case .uint16:
+        _asm.uxth(dst as Register, src as Register);
+      case .uint32:
+        // 32-bit move zero-extends the value.
+        _asm.movw(dst as Register, src as Register);
+      case .int64 || .uint64 || .pointer:
+        if (dst != src) {
+          _asm.mov(dst as Register, src as Register);
+        }
+      case .float32:
+        _asm.fcvt(dst as FPRegister, src as FPRegister, .s64, .s32);
+      case .float64:
+        if (dst != src) {
+          _asm.fmov(dst as FPRegister, src as FPRegister);
+        }
+      case .boolean:
+        // Convert Dart bool to 0 or 1.
+        // Bool value bit is 0 for true and 1 for false.
+        _asm.tst(
+          src as Register,
+          Immediate(1 << boolValueBitPosition(log2wordSize)),
+        );
+        _asm.cset(dst as Register, .equal);
+      case .compound:
+        _asm.unimplemented('Unimplemented: FFI compound argument');
+      case .handle:
+        throw 'Handle arguments should be passed separately';
+      case .voidType:
+        throw 'Unexpected void argument';
     }
   }
 
@@ -1191,6 +1201,7 @@ final class Arm64CodeGenerator extends CodeGenerator {
         argLoc,
         stackOffset,
         insideDummyExitFrame: !instr.isLeaf,
+        isVarArg: instr.isVarArg(i),
       );
     }
 
@@ -1347,13 +1358,15 @@ final class Arm64CodeGenerator extends CodeGenerator {
     final fieldOffset = objectLayout.getFieldOffset(field);
     final memoryOrder = objectLayout.getFieldMemoryOrder(field);
     final isUnboxed = objectLayout.isUnboxedField(field);
+    // TODO: compressed pointers
+    final OperandSize sz = isUnboxed
+        ? objectLayout.getFieldStorageType(field).operandSize
+        : .s64;
     switch (memoryOrder) {
       case .relaxed:
-        // TODO: compressed pointers, unboxed fields
-        _asm.ldr(valueReg, _asm.fieldAddress(objectReg, fieldOffset));
+        _asm.ldr(valueReg, _asm.fieldAddress(objectReg, fieldOffset, sz), sz);
       case .acquireRelease:
-        _asm.addImmediate(tempReg, objectReg, fieldOffset - heapObjectTag);
-        _asm.ldar(valueReg, tempReg);
+        _asm.loadAcquire(valueReg, objectReg, fieldOffset - heapObjectTag, sz);
     }
     if (instr.checkInitialized) {
       assert(valueReg != objectReg);
@@ -1506,6 +1519,10 @@ final class Arm64CodeGenerator extends CodeGenerator {
     final memoryOrder = objectLayout.getFieldMemoryOrder(field);
     final fieldOffset = objectLayout.getFieldOffset(field);
     final isUnboxed = objectLayout.isUnboxedField(field);
+    // TODO: compressed pointers
+    final OperandSize sz = isUnboxed
+        ? objectLayout.getFieldStorageType(field).operandSize
+        : .s64;
 
     if (instr.checkNotInitialized) {
       assert(memoryOrder == .relaxed);
@@ -1533,11 +1550,9 @@ final class Arm64CodeGenerator extends CodeGenerator {
 
     switch (memoryOrder) {
       case .relaxed:
-        // TODO: compressed pointers, unboxed fields
-        _asm.str(valueReg, _asm.fieldAddress(objectReg, fieldOffset));
+        _asm.str(valueReg, _asm.fieldAddress(objectReg, fieldOffset, sz), sz);
       case .acquireRelease:
-        _asm.addImmediate(tempReg, objectReg, fieldOffset - heapObjectTag);
-        _asm.stlr(valueReg, tempReg);
+        _asm.storeRelease(valueReg, objectReg, fieldOffset - heapObjectTag, sz);
     }
     if (!isUnboxed && !_canSkipWriteBarrier(instr.object, instr.value)) {
       _writeBarrier(
@@ -1702,11 +1717,14 @@ final class Arm64CodeGenerator extends CodeGenerator {
     final objectReg = instr.hasObject ? inputReg(instr, 0) : threadReg;
     final field = instr.field;
     final fieldOffset = objectLayout.getFieldOffset(field);
+    final OperandSize sz = objectLayout.isUnboxedField(field)
+        ? objectLayout.getFieldStorageType(field).operandSize
+        : .s64;
     switch (objectLayout.getFieldMemoryOrder(field)) {
       case .relaxed:
-        _asm.ldr(valueReg, _asm.address(objectReg, fieldOffset));
+        _asm.ldr(valueReg, _asm.address(objectReg, fieldOffset, sz), sz);
       case .acquireRelease:
-        _asm.loadAcquire(valueReg, objectReg, fieldOffset);
+        _asm.loadAcquire(valueReg, objectReg, fieldOffset, sz);
     }
   }
 
@@ -1716,11 +1734,14 @@ final class Arm64CodeGenerator extends CodeGenerator {
     final valueReg = instr.hasObject ? inputReg(instr, 1) : inputReg(instr, 0);
     final field = instr.field;
     final fieldOffset = objectLayout.getFieldOffset(field);
+    final OperandSize sz = objectLayout.isUnboxedField(field)
+        ? objectLayout.getFieldStorageType(field).operandSize
+        : .s64;
     switch (objectLayout.getFieldMemoryOrder(field)) {
       case .relaxed:
-        _asm.str(valueReg, _asm.address(objectReg, fieldOffset));
+        _asm.str(valueReg, _asm.address(objectReg, fieldOffset, sz), sz);
       case .acquireRelease:
-        _asm.storeRelease(valueReg, objectReg, fieldOffset);
+        _asm.storeRelease(valueReg, objectReg, fieldOffset, sz);
     }
   }
 
@@ -2054,6 +2075,25 @@ final class Arm64CodeGenerator extends CodeGenerator {
   }
 
   @override
+  void visitInterruptCheck(InterruptCheck instr) {
+    final done = Label();
+    final Label slowPath = addSlowPath(() {
+      assert(stackFrame.maxArgumentsStackSlots >= 1);
+      // Space for result.
+      _asm.str(nullReg, RegOffsetAddress(stackPointerReg, 0));
+      _callRuntime(RuntimeEntry.InterruptOrStackOverflow, 0);
+      _asm.b(done);
+    });
+    _asm.ldr(
+      tempReg,
+      _asm.address(threadReg, vmOffsets.Thread_stack_limit_offset),
+    );
+    _asm.cmp(stackPointerReg, tempReg);
+    _asm.b(slowPath, .unsignedLessOrEqual);
+    _asm.bind(done);
+  }
+
+  @override
   void visitIndexCheck(IndexCheck instr) {
     final indexReg = inputReg(instr, 0);
     final lengthReg = inputReg(instr, 1);
@@ -2184,35 +2224,44 @@ final class Arm64CodeGenerator extends CodeGenerator {
     });
 
     // Handle a few built-in types, use TTS for other types.
-    switch (type) {
-      case ObjectType():
+    switch (getSpecializedTypeCheck(type)) {
+      case .object:
         _asm.cmp(resultReg, nullReg);
         _asm.b(slowPath, .equal);
-      case NullType():
+      case .nullType:
         _asm.cmp(resultReg, nullReg);
         _asm.b(slowPath, .notEqual);
-      case IntType():
+      case .int:
         if (_canBeSmi(instr.operand)) {
           _asm.branchIfSmi(resultReg, done);
         }
         _asm.loadClassId(tempReg, resultReg, canBeSmi: false);
         _asm.cmpImmediate(tempReg, ClassId.MintCid.index);
         _asm.b(slowPath, .notEqual);
-      case DoubleType():
+      case .smi:
+        _asm.branchIfNotSmi(resultReg, slowPath);
+      case .mint:
+        if (_canBeSmi(instr.operand)) {
+          _asm.branchIfSmi(resultReg, slowPath);
+        }
+        _asm.loadClassId(tempReg, resultReg, canBeSmi: false);
+        _asm.cmpImmediate(tempReg, ClassId.MintCid.index);
+        _asm.b(slowPath, .notEqual);
+      case .double:
         if (_canBeSmi(instr.operand)) {
           _asm.branchIfSmi(resultReg, slowPath);
         }
         _asm.loadClassId(tempReg, resultReg, canBeSmi: false);
         _asm.cmpImmediate(tempReg, ClassId.DoubleCid.index);
         _asm.b(slowPath, .notEqual);
-      case BoolType():
+      case .bool:
         if (_canBeSmi(instr.operand)) {
           _asm.branchIfSmi(resultReg, slowPath);
         }
         _asm.loadClassId(tempReg, resultReg, canBeSmi: false);
         _asm.cmpImmediate(tempReg, ClassId.BoolCid.index);
         _asm.b(slowPath, .notEqual);
-      case StringType():
+      case .string:
         if (_canBeSmi(instr.operand)) {
           _asm.branchIfSmi(resultReg, slowPath);
         }
@@ -2221,7 +2270,21 @@ final class Arm64CodeGenerator extends CodeGenerator {
         _asm.b(done, .equal);
         _asm.cmpImmediate(tempReg, ClassId.TwoByteStringCid.index);
         _asm.b(slowPath, .notEqual);
-      default:
+      case .oneByteString:
+        if (_canBeSmi(instr.operand)) {
+          _asm.branchIfSmi(resultReg, slowPath);
+        }
+        _asm.loadClassId(tempReg, resultReg, canBeSmi: false);
+        _asm.cmpImmediate(tempReg, ClassId.OneByteStringCid.index);
+        _asm.b(slowPath, .notEqual);
+      case .twoByteString:
+        if (_canBeSmi(instr.operand)) {
+          _asm.branchIfSmi(resultReg, slowPath);
+        }
+        _asm.loadClassId(tempReg, resultReg, canBeSmi: false);
+        _asm.cmpImmediate(tempReg, ClassId.TwoByteStringCid.index);
+        _asm.b(slowPath, .notEqual);
+      case null:
         if (_canBeSmi(instr.operand)) {
           if (const IntType().isSubtypeOf(type)) {
             _asm.branchIfSmi(resultReg, done);
@@ -2301,35 +2364,44 @@ final class Arm64CodeGenerator extends CodeGenerator {
 
     // Handle a few built-in types, use STC for other types.
     final type = instr.testedType;
-    switch (type) {
-      case ObjectType():
+    switch (getSpecializedTypeCheck(type)) {
+      case .object:
         _asm.cmp(operandReg, nullReg);
         _asm.b(doneTrue, .notEqual);
-      case NullType():
+      case .nullType:
         _asm.cmp(operandReg, nullReg);
         _asm.b(doneTrue, .equal);
-      case IntType():
+      case .int:
         if (_canBeSmi(instr.operand)) {
           _asm.branchIfSmi(operandReg, doneTrue);
         }
         _asm.loadClassId(tempReg, operandReg, canBeSmi: false);
         _asm.cmpImmediate(tempReg, ClassId.MintCid.index);
         _asm.b(doneTrue, .equal);
-      case DoubleType():
+      case .smi:
+        _asm.branchIfSmi(operandReg, doneTrue);
+      case .mint:
+        if (_canBeSmi(instr.operand)) {
+          _asm.branchIfSmi(operandReg, doneFalse);
+        }
+        _asm.loadClassId(tempReg, operandReg, canBeSmi: false);
+        _asm.cmpImmediate(tempReg, ClassId.MintCid.index);
+        _asm.b(doneTrue, .equal);
+      case .double:
         if (_canBeSmi(instr.operand)) {
           _asm.branchIfSmi(operandReg, doneFalse);
         }
         _asm.loadClassId(tempReg, operandReg, canBeSmi: false);
         _asm.cmpImmediate(tempReg, ClassId.DoubleCid.index);
         _asm.b(doneTrue, .equal);
-      case BoolType():
+      case .bool:
         if (_canBeSmi(instr.operand)) {
           _asm.branchIfSmi(operandReg, doneFalse);
         }
         _asm.loadClassId(tempReg, operandReg, canBeSmi: false);
         _asm.cmpImmediate(tempReg, ClassId.BoolCid.index);
         _asm.b(doneTrue, .equal);
-      case StringType():
+      case .string:
         if (_canBeSmi(instr.operand)) {
           _asm.branchIfSmi(operandReg, doneFalse);
         }
@@ -2338,7 +2410,21 @@ final class Arm64CodeGenerator extends CodeGenerator {
         _asm.b(doneTrue, .equal);
         _asm.cmpImmediate(tempReg, ClassId.TwoByteStringCid.index);
         _asm.b(doneTrue, .equal);
-      default:
+      case .oneByteString:
+        if (_canBeSmi(instr.operand)) {
+          _asm.branchIfSmi(operandReg, doneFalse);
+        }
+        _asm.loadClassId(tempReg, operandReg, canBeSmi: false);
+        _asm.cmpImmediate(tempReg, ClassId.OneByteStringCid.index);
+        _asm.b(doneTrue, .equal);
+      case .twoByteString:
+        if (_canBeSmi(instr.operand)) {
+          _asm.branchIfSmi(operandReg, doneFalse);
+        }
+        _asm.loadClassId(tempReg, operandReg, canBeSmi: false);
+        _asm.cmpImmediate(tempReg, ClassId.TwoByteStringCid.index);
+        _asm.b(doneTrue, .equal);
+      case null:
         if (_canBeSmi(instr.operand)) {
           if (const IntType().isSubtypeOf(type)) {
             _asm.branchIfSmi(operandReg, doneTrue);
@@ -2443,11 +2529,12 @@ final class Arm64CodeGenerator extends CodeGenerator {
           ? instantiatorTypeArgsReg
           : functionTypeArgsReg;
       final done = Label();
-      if (resultReg != typeArgsReg) {
-        _asm.mov(resultReg, nullReg);
-      }
+      final slowPath = addSlowPath(() {
+        _asm.loadFromPool(resultReg, const ast.DynamicType());
+        _asm.b(done);
+      });
       _asm.cmp(typeArgsReg, nullReg);
-      _asm.b(done, .equal);
+      _asm.b(slowPath, .equal);
       _asm.ldr(
         resultReg,
         _asm.fieldAddress(
@@ -3787,6 +3874,16 @@ final class Arm64CodeGenerator extends CodeGenerator {
               .simd128,
             );
             return;
+          case SimdSpillSlot():
+            // Use LR so this does not clobber tempReg or fpTempReg which may
+            // be occupied while breaking a cycle in ParallelMove.
+            final fromOffset = stackFrame.offsetFromFP(from);
+            final toOffset = stackFrame.offsetFromFP(to);
+            _asm.ldr(LR, _asm.address(FP, fromOffset));
+            _asm.str(LR, _asm.address(FP, toOffset));
+            _asm.ldr(LR, _asm.address(FP, fromOffset + wordSize));
+            _asm.str(LR, _asm.address(FP, toOffset + wordSize));
+            return;
           default:
             break;
         }
@@ -3797,6 +3894,13 @@ final class Arm64CodeGenerator extends CodeGenerator {
             return;
           case FPRegister():
             _asm.fldr(to, _asm.address(FP, stackFrame.offsetFromFP(from)));
+            return;
+          case StackLocation():
+            assert(to is! SimdSpillSlot);
+            // Use LR so this does not clobber tempReg which may be occupied
+            // while breaking a cycle in ParallelMove.
+            _asm.ldr(LR, _asm.address(FP, stackFrame.offsetFromFP(from)));
+            _asm.str(LR, _asm.address(FP, stackFrame.offsetFromFP(to)));
             return;
           default:
             break;
@@ -4210,6 +4314,13 @@ extension on SimdType {
     Float32x4Type() => vmOffsets.Float32x4_value_offset,
     Float64x2Type() => vmOffsets.Float64x2_value_offset,
     Int32x4Type() => vmOffsets.Int32x4_value_offset,
+  };
+}
+
+extension on FieldStorageType {
+  OperandSize get operandSize => switch (this) {
+    .uint32 => .u32,
+    .int64 => .s64,
   };
 }
 

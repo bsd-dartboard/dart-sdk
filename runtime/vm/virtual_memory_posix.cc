@@ -34,7 +34,7 @@
 #include <mach/mach_init.h>
 #include <mach/vm_map.h>
 #include <sys/sysctl.h>
-#if defined(DART_HOST_OS_MACOS_IOS)
+#if defined(DART_HOST_OS_IOS)
 #include <os/proc.h>
 #endif
 #endif
@@ -217,10 +217,13 @@ static size_t CGroupLimit() {
 size_t VirtualMemory::QueryJobMemoryLimit() {
 #if defined(DART_HOST_OS_MACOS)
   // Mac has no analogue of a job.
-#if defined(DART_HOST_OS_MACOS_IOS)
-  size_t available = os_proc_available_memory();
-  if (available != 0) {
-    return available;
+#if defined(DART_HOST_OS_IOS)
+  // os_proc_available_memory is only available from iOS 13.
+  if (__builtin_available(iOS 13.0, *)) {
+    size_t available = os_proc_available_memory();
+    if (available != 0) {
+      return available;
+    }
   }
 #endif
   int name[2] = {CTL_HW, HW_MEMSIZE};
@@ -874,7 +877,23 @@ bool VirtualMemory::FreeSubSegment(void* address, intptr_t size) {
   return true;
 }
 
-void VirtualMemory::Protect(void* address, intptr_t size, Protection mode) {
+static int ProtectionToProt(VirtualMemory::Protection mode) {
+  switch (mode) {
+    case VirtualMemory::kNoAccess:
+      return PROT_NONE;
+    case VirtualMemory::kReadOnly:
+      return PROT_READ;
+    case VirtualMemory::kReadWrite:
+      return PROT_READ | PROT_WRITE;
+    case VirtualMemory::kReadExecute:
+      return PROT_READ | PROT_EXEC;
+    case VirtualMemory::kReadWriteExecute:
+      return PROT_READ | PROT_WRITE | PROT_EXEC;
+  }
+  UNREACHABLE();
+}
+
+int VirtualMemory::TryProtect(void* address, intptr_t size, Protection mode) {
 #if defined(DEBUG)
   Thread* thread = Thread::Current();
   ASSERT(thread == nullptr || thread->IsDartMutatorThread() ||
@@ -884,27 +903,17 @@ void VirtualMemory::Protect(void* address, intptr_t size, Protection mode) {
   uword start_address = reinterpret_cast<uword>(address);
   uword end_address = start_address + size;
   uword page_address = Utils::RoundDown(start_address, PageSize());
-  int prot = 0;
-  switch (mode) {
-    case kNoAccess:
-      prot = PROT_NONE;
-      break;
-    case kReadOnly:
-      prot = PROT_READ;
-      break;
-    case kReadWrite:
-      prot = PROT_READ | PROT_WRITE;
-      break;
-    case kReadExecute:
-      prot = PROT_READ | PROT_EXEC;
-      break;
-    case kReadWriteExecute:
-      prot = PROT_READ | PROT_WRITE | PROT_EXEC;
-      break;
-  }
+  const int prot = ProtectionToProt(mode);
   if (mprotect(reinterpret_cast<void*>(page_address),
                end_address - page_address, prot) != 0) {
-    int error = errno;
+    return errno;
+  }
+  return 0;
+}
+
+void VirtualMemory::Protect(void* address, intptr_t size, Protection mode) {
+  const int error = TryProtect(address, size, mode);
+  if (error != 0) {
     const int kBufferSize = 1024;
     char error_buf[kBufferSize];
     FATAL("mprotect failed: %d (%s)", error,
@@ -930,6 +939,34 @@ void VirtualMemory::DontNeed(void* address, intptr_t size) {
           Utils::StrError(error, error_buf, kBufferSize));
   }
 }
+
+#if defined(DART_HOST_OS_ANDROID) || defined(DART_HOST_OS_LINUX)
+bool VirtualMemory::MapFileInto(void* address,
+                                intptr_t size,
+                                int fd,
+                                uint64_t file_offset,
+                                Protection mode) {
+  ASSERT(Utils::IsAligned(address, PageSize()));
+  ASSERT(Utils::IsAligned(size, PageSize()));
+  ASSERT(Utils::IsAligned(file_offset, PageSize()));
+  ASSERT(fd >= 0);
+  const int prot = ProtectionToProt(mode);
+  const int flags = MAP_PRIVATE | MAP_FIXED;
+#if defined(DART_HOST_OS_ANDROID)
+  void* mapped =
+      mmap64(address, size, prot, flags, fd, static_cast<off64_t>(file_offset));
+#else
+  COMPILE_ASSERT(sizeof(off_t) == sizeof(uint64_t));
+  void* mapped =
+      mmap(address, size, prot, flags, fd, static_cast<off_t>(file_offset));
+#endif
+  if (mapped == MAP_FAILED) {
+    return false;
+  }
+  ASSERT(mapped == address);
+  return true;
+}
+#endif  // defined(DART_HOST_OS_ANDROID) || defined(DART_HOST_OS_LINUX)
 
 #if defined(DART_HOST_OS_MACOS)
 bool VirtualMemory::DuplicateRX(VirtualMemory* target) {

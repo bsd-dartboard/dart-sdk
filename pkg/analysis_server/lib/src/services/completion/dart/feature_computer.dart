@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import 'package:analysis_server/src/protocol_server.dart'
     as protocol
     show ElementKind;
+import 'package:analysis_server/src/services/completion/dart/completion_location.dart';
 import 'package:analysis_server/src/services/completion/dart/probability_range.dart';
 import 'package:analysis_server/src/services/completion/dart/relevance_tables.g.dart';
 import 'package:analysis_server/src/utilities/extensions/element.dart';
@@ -29,10 +30,6 @@ import 'package:analyzer_plugin/utilities/range_factory.dart';
 
 const List<String> intNames = ['i', 'j', 'index', 'length'];
 const List<String> listNames = ['list', 'items'];
-
-/// The maximum relevance score a completion can have.
-const int maximumRelevance = 1000;
-
 const List<String> numNames = ['height', 'width'];
 
 const List<String> stringNames = [
@@ -50,13 +47,6 @@ bool useRelevanceScores = true;
 
 /// Whether to use the generated relevance tables when computing relevance.
 bool useRelevanceTables = true;
-
-/// Convert a relevance score (assumed to be between `0.0` and `1.0` inclusive)
-/// to a relevance value between `0` and `1000` ([maximumRelevance]).
-int toRelevance(double score) {
-  assert(score.between(0.0, 1.0));
-  return (score * maximumRelevance).truncate();
-}
 
 /// Return the weighted average of the given values, applying some constant and
 /// predetermined weights.
@@ -170,6 +160,14 @@ class FeatureComputer {
     1.00, // localVariableDistance
   ];
 
+  /// Matches the first character that is not part of a space-separated keyword
+  /// sequence (such as `'part of'` in `"part of '^';"`).
+  static final RegExp _nonKeywordOrSpaceRegExp = RegExp('[^a-z ]');
+
+  /// Matches the first character that is not part of a single keyword (such as
+  /// `'async'` in `'async*'`).
+  static final RegExp _nonKeywordRegExp = RegExp('[^a-z]');
+
   /// The type system used to perform operations on types.
   final TypeSystem typeSystem;
 
@@ -177,11 +175,12 @@ class FeatureComputer {
   final TypeProvider typeProvider;
 
   /// The element kind relevance table for the current file.
-  final Map<String, Map<protocol.ElementKind, ProbabilityRange>>
+  final Map<CompletionLocation, Map<protocol.ElementKind, ProbabilityRange>>
   _elementKindRelevance;
 
   /// The keyword relevance table for the current file.
-  final Map<String, Map<String, ProbabilityRange>> _keywordRelevance;
+  final Map<CompletionLocation, Map<String, ProbabilityRange>>
+  _keywordRelevance;
 
   /// Initialize a newly created feature computer.
   new(this.typeSystem, this.typeProvider, {bool isTestFile = false})
@@ -226,12 +225,8 @@ class FeatureComputer {
       return protocol.ElementKind.CONSTRUCTOR;
     } else if (kind == ElementKind.EXTENSION) {
       return protocol.ElementKind.EXTENSION;
-      // TODO(dantup): Enable this when regenerating relevance tables. Currently
-      //  `EXTENSION_TYPE` is not in `relevance_tables.g.dart`, so enabling it
-      //  would change relevance in locations where `UNKNOWN` has a non-zero
-      //  entry.
-      // } else if (kind == ElementKind.EXTENSION_TYPE) {
-      //   return protocol.ElementKind.EXTENSION_TYPE;
+    } else if (kind == ElementKind.EXTENSION_TYPE) {
+      return protocol.ElementKind.EXTENSION_TYPE;
     } else if (kind == ElementKind.FIELD) {
       return protocol.ElementKind.FIELD;
     } else if (kind == ElementKind.FUNCTION) {
@@ -285,12 +280,8 @@ class FeatureComputer {
       return protocol.ElementKind.CONSTRUCTOR;
     } else if (kind == ElementKind.EXTENSION) {
       return protocol.ElementKind.EXTENSION;
-      // TODO(dantup): Enable this when regenerating relevance tables. Currently
-      //  `EXTENSION_TYPE` is not in `relevance_tables.g.dart`, so enabling it
-      //  would change relevance in locations where `UNKNOWN` has a non-zero
-      //  entry.
-      // } else if (kind == ElementKind.EXTENSION_TYPE) {
-      //   return protocol.ElementKind.EXTENSION_TYPE;
+    } else if (kind == ElementKind.EXTENSION_TYPE) {
+      return protocol.ElementKind.EXTENSION_TYPE;
     } else if (kind == ElementKind.FIELD) {
       return protocol.ElementKind.FIELD;
     } else if (kind == ElementKind.FUNCTION) {
@@ -356,7 +347,7 @@ class FeatureComputer {
   /// will be used to provide finer-grained relevance scores.
   double elementKindFeature(
     Element element,
-    String? completionLocation, {
+    CompletionLocation? completionLocation, {
     double? distance,
   }) {
     return elementKindFeatureForKind(
@@ -371,7 +362,7 @@ class FeatureComputer {
   /// will be used to provide finer-grained relevance scores.
   double elementKindFeatureForKind(
     protocol.ElementKind kind,
-    String? completionLocation, {
+    CompletionLocation? completionLocation, {
     double? distance,
   }) {
     if (!useRelevanceTables) {
@@ -407,7 +398,7 @@ class FeatureComputer {
 
   /// Returns the element kind relevance table for [completionLocation].
   Map<protocol.ElementKind, ProbabilityRange>? elementKindRelevanceFor(
-    String completionLocation,
+    CompletionLocation completionLocation,
   ) {
     return _elementKindRelevance[completionLocation];
   }
@@ -482,7 +473,10 @@ class FeatureComputer {
 
   /// Return the value of the _keyword_ feature for the [keyword] when
   /// completing at the given [completionLocation].
-  double keywordFeature(String keyword, String? completionLocation) {
+  double keywordFeature(
+    String keyword,
+    CompletionLocation? completionLocation,
+  ) {
     if (!useRelevanceTables) {
       // Return 0.5 to match the midpoint of the uniform [0.0, 1.0] range used
       // by [elementKindFeature] when relevance tables are disabled.
@@ -498,12 +492,18 @@ class FeatureComputer {
     var range = locationTable[keyword];
     if (range == null) {
       // We sometimes suggest multiple tokens where a keyword is allowed, such
-      // as 'async*'. In those cases a valid keyword is always first followed by
-      // a non-alphabetic character. Try stripping off everything after the
-      // keyword and indexing into the table again.
-      var index = keyword.indexOf(RegExp('[^a-z]'));
-      if (index > 0) {
-        range = locationTable[keyword.substring(0, index)];
+      // as 'async*' or "part of '^';". First try matching the leading keyword
+      // sequence (e.g. 'part of'), then fall back to the first keyword alone
+      // (e.g. 'part' or 'async').
+      var multiWordIndex = keyword.indexOf(_nonKeywordOrSpaceRegExp);
+      if (multiWordIndex > 0) {
+        range = locationTable[keyword.substring(0, multiWordIndex).trimRight()];
+      }
+      if (range == null) {
+        var index = keyword.indexOf(_nonKeywordRegExp);
+        if (index > 0) {
+          range = locationTable[keyword.substring(0, index)];
+        }
       }
     }
     if (range == null) {

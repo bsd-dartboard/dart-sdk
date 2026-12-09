@@ -17,8 +17,20 @@
   // Execution modes
   self.$dartpadRunModes = self.$dartpadRunModes || {
     console: {
-      run: async (run) => await run(),
-      hotRestart: async (hotRestart) => await hotRestart(),
+      run: async (run) => {
+        try {
+          await run();
+        } catch (e) {
+          console.error(e);
+        }
+      },
+      hotRestart: async (hotRestart) => {
+        try {
+          await hotRestart();
+        } catch (e) {
+          console.error(e);
+        }
+      },
       hotReload: async (hotReload) => await hotReload(),
     },
   };
@@ -240,6 +252,10 @@
         package: packageName,
       });
       return pkg;
+    },
+    async listPackages() {
+      const { packages } = await sendRequest('listPackages', {});
+      return packages;
     },
   };
 

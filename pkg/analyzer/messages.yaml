@@ -14787,6 +14787,18 @@ CompileTimeErrorCode:
         C operator +(C other) => this;
       }
       ```
+  partAcrossLibDirectory:
+    type: compileTimeError
+    parameters: none
+    problemMessage: The included file and the file that includes it must both be inside 'lib', or both outside of it.
+    correctionMessage: Try moving the included file, or including a different file.
+    hasPublishedDocs: false
+  partInDifferentPackage:
+    type: compileTimeError
+    parameters: none
+    problemMessage: The included file must be in the same package as the file that includes it.
+    correctionMessage: Try moving the included file to this package, or including a different file.
+    hasPublishedDocs: false
   partOfDifferentLibrary:
     type: compileTimeError
     parameters:
@@ -14880,8 +14892,8 @@ CompileTimeErrorCode:
   partOfUnnamedLibrary:
     type: compileTimeError
     parameters:
-      String libraryName: the non-matching actual library name from the "part of" declaration
-    problemMessage: "The library is unnamed. A URI is expected, not a library name '#libraryName', in the part-of directive."
+      String partOfName: the library name from the "part of" directive
+    problemMessage: "The library is unnamed. A URI is expected, not a library name '#partOfName', in the part-of directive."
     correctionMessage: Try changing the part-of directive to a URI, or try including a different part.
     hasPublishedDocs: true
     documentation: |-
@@ -27854,9 +27866,11 @@ WarningCode:
       #### Description
 
       The analyzer produces this diagnostic when a deprecated library is used in
-      an import configuration. The following web libraries are deprecated:
-      'dart:html', 'dart:indexed_db', 'dart:js', 'dart:js_util', 'dart:svg',
-      'dart:web_audio', 'dart:web_gl'.
+      an import or export configuration that is not preceded by a satisfied
+      `dart.library.js_interop`, `dart.library.js_interop_unsafe`, or
+      `dart.library.ui_web` configuration on the same directive. The following
+      web libraries are deprecated: 'dart:html', 'dart:indexed_db', 'dart:js',
+      'dart:js_util', 'dart:svg', 'dart:web_audio', 'dart:web_gl'.
 
       #### Example
 

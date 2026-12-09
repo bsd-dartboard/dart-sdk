@@ -2496,8 +2496,11 @@ void Object::InitializeObject(uword address,
   // pointer fields is inclusive (the address of the last field to initialize).
   ASSERT(ptr_field_end < end);
   bool needs_init = true;
-  if (IsTypedDataBaseClassId(class_id) || class_id == kArrayCid ||
-      class_id == kOneByteStringCid || class_id == kTwoByteStringCid) {
+  // The code units of a string are not zeroed, its allocator must write all
+  // of them.
+  const bool is_string =
+      class_id == kOneByteStringCid || class_id == kTwoByteStringCid;
+  if (IsTypedDataBaseClassId(class_id) || class_id == kArrayCid || is_string) {
     // If the size is greater than both Heap::kNewAllocatableSize and
     // kAllocatablePageSize, the object must have been allocated to a new
     // large page, which must already have been zero initialized by the OS.
@@ -2552,6 +2555,16 @@ void Object::InitializeObject(uword address,
                                            kCompressedWordSize) = initial_value;
     }
 #endif
+    if (is_string) {
+#if defined(DEBUG)
+      // Make code units that are read before being written stand out.
+      initial_value = kZapUninitializedWord;
+#else
+      // Generated code that writes the code units does not unpoison them.
+      MSAN_UNPOISON(reinterpret_cast<void*>(cur), end - cur);
+      cur = end;
+#endif
+    }
     while (cur < end) {
       *reinterpret_cast<uword*>(cur) = initial_value;
       cur += kWordSize;
@@ -3256,6 +3269,12 @@ void Class::set_library(const Library& value) const {
 void Class::set_type_parameters(const TypeParameters& value) const {
   ASSERT((num_type_arguments() == kUnknownNumTypeArguments) ||
          is_declared_in_bytecode() || is_prefinalized());
+  if (!value.IsNull() && (declaration_type() != Type::null()) &&
+      (Type::Handle(declaration_type()).arguments() == TypeArguments::null())) {
+    // An unfinalized non-generic class may have had its non-generic
+    // declaration_type_ copied during reload before becoming generic.
+    untag()->set_declaration_type<std::memory_order_release>(Type::null());
+  }
   untag()->set_type_parameters(value.ptr());
 }
 
@@ -3285,6 +3304,14 @@ void Class::set_declaration_instance_type_arguments(
          (declaration_instance_type_arguments() == value.ptr()));
   untag()->set_declaration_instance_type_arguments<std::memory_order_release>(
       value.ptr());
+}
+
+void Class::ClearDeclarationInstanceTypeArguments() const {
+  ASSERT(IsolateGroup::Current()->program_lock()->IsCurrentThreadWriter());
+  if (declaration_instance_type_arguments() != TypeArguments::null()) {
+    untag()->set_declaration_instance_type_arguments<std::memory_order_release>(
+        TypeArguments::null());
+  }
 }
 
 TypeArgumentsPtr Class::GetDeclarationInstanceTypeArguments() const {
@@ -9061,7 +9088,7 @@ bool FunctionType::IsRequiredAt(intptr_t index) const {
 }
 
 void FunctionType::SetIsRequiredAt(intptr_t index) const {
-#if defined(DART_PRECOMPILER_RUNTIME) && !defined(DART_DYNAMIC_MODULES)
+#if defined(DART_PRECOMPILED_RUNTIME) && !defined(DART_DYNAMIC_MODULES)
   UNREACHABLE();
 #else
   intptr_t flag_mask;
@@ -9076,7 +9103,7 @@ void FunctionType::SetIsRequiredAt(intptr_t index) const {
 }
 
 void FunctionType::FinalizeNameArray() const {
-#if defined(DART_PRECOMPILER_RUNTIME) && !defined(DART_DYNAMIC_MODULES)
+#if defined(DART_PRECOMPILED_RUNTIME) && !defined(DART_DYNAMIC_MODULES)
   UNREACHABLE();
 #else
   const intptr_t num_named_parameters = NumOptionalNamedParameters();
@@ -13548,11 +13575,40 @@ StringPtr Script::resolved_url() const {
 }
 
 bool Script::HasSource() const {
-  return untag()->source() != String::null();
+  return untag()->source<std::memory_order_acquire>() != Object::null();
+}
+
+ObjectPtr Script::raw_source() const {
+  return untag()->source<std::memory_order_acquire>();
 }
 
 StringPtr Script::Source() const {
-  return untag()->source();
+  ObjectPtr raw = untag()->source<std::memory_order_acquire>();
+  if (raw == Object::null()) {
+    return String::null();
+  }
+  if (IsStringClassId(raw->GetClassId())) {
+    return String::RawCast(raw);
+  }
+#if !defined(DART_PRECOMPILED_RUNTIME)
+  ASSERT(IsTypedDataViewClassId(raw->GetClassId()));
+  Zone* zone = Thread::Current()->zone();
+  const TypedDataView& view =
+      TypedDataView::Handle(zone, TypedDataView::RawCast(raw));
+  ASSERT(view.IsExternalOrExternalView());
+  const intptr_t length = view.LengthInBytes();
+  const String& str = String::Handle(
+      zone,
+      length == 0
+          ? Symbols::Empty().ptr()
+          : String::FromUTF8(reinterpret_cast<const uint8_t*>(view.DataAddr(0)),
+                             length, Heap::kOld));
+  untag()->set_source<std::memory_order_release>(str.ptr());
+  return str.ptr();
+#else
+  UNREACHABLE();
+  return String::null();
+#endif
 }
 
 bool Script::IsPartOfDartColonLibrary() const {
@@ -13662,8 +13718,15 @@ void Script::set_resolved_url(const String& value) const {
   untag()->set_resolved_url(value.ptr());
 }
 
-void Script::set_source(const String& value) const {
-  untag()->set_source(value.ptr());
+void Script::set_source(const Object& value) const {
+#if !defined(DART_PRECOMPILED_RUNTIME)
+  ASSERT(value.IsNull() || value.IsString() ||
+         (IsTypedDataViewClassId(value.GetClassId()) &&
+          TypedDataView::Cast(value).IsExternalOrExternalView()));
+#else
+  ASSERT(value.IsNull() || value.IsString());
+#endif
+  untag()->set_source<std::memory_order_release>(value.ptr());
 }
 
 #if !defined(PRODUCT) && !defined(DART_PRECOMPILED_RUNTIME)
@@ -13852,6 +13915,7 @@ intptr_t Script::GetTokenLength(const TokenPosition& token_pos) const {
   auto const zone = Thread::Current()->zone();
   // We don't explicitly save this data: Load the source and find it from there.
   const String& source = String::Handle(zone, Source());
+  if (source.IsNull()) return -1;
   const intptr_t start = token_pos.Pos();
   if (start >= source.Length()) return -1;  // Can't determine token_len.
   intptr_t end = start;
@@ -13884,14 +13948,14 @@ bool Script::TokenRangeAtLine(intptr_t line_number,
   }
 #if defined(DEBUG)
   intptr_t source_length;
-  if (!HasSource()) {
+  const String& source = String::Handle(zone, Source());
+  if (source.IsNull()) {
     Smi& value = Smi::Handle(zone);
     const Array& debug_positions_array = Array::Handle(zone, debug_positions());
     ASSERT(!debug_positions_array.IsNull());
     value ^= debug_positions_array.At(debug_positions_array.Length() - 1);
     source_length = value.Value();
   } else {
-    const String& source = String::Handle(zone, Source());
     source_length = source.Length();
   }
   ASSERT(last_token_index->Serialize() <= source_length);
@@ -13960,6 +14024,9 @@ StringPtr Script::GetLine(intptr_t line_number, Heap::Space space) const {
     return Symbols::OptimizedOut().ptr();
   }
   const String& src = String::Handle(Source());
+  if (src.IsNull()) {
+    return Symbols::OptimizedOut().ptr();
+  }
   const intptr_t start =
       GetRelativeSourceIndex(src, line_number, line_offset());
   if (start < 0) {
@@ -13983,6 +14050,9 @@ StringPtr Script::GetSnippet(intptr_t from_line,
     return Symbols::OptimizedOut().ptr();
   }
   const String& src = String::Handle(Source());
+  if (src.IsNull()) {
+    return Symbols::OptimizedOut().ptr();
+  }
   const intptr_t start = GetRelativeSourceIndex(src, from_line, line_offset(),
                                                 from_column, col_offset());
   // Lines and columns are 1-based, so need to subtract one to get offsets.
@@ -14001,7 +14071,7 @@ ScriptPtr Script::New(const String& url, const String& source) {
 
 ScriptPtr Script::New(const String& url,
                       const String& resolved_url,
-                      const String& source) {
+                      const Object& source) {
   ASSERT(IsolateGroup::Current()->class_table()->At(kScriptCid) !=
          Class::null());
   Thread* thread = Thread::Current();
@@ -16260,7 +16330,7 @@ void ObjectPool::DebugPrint() const {
     THR_Print("  %" Pd "(pp) ", offset);  // PP is untagged
 #elif defined(TARGET_ARCH_ARM64)
     THR_Print("  [pp, #%" Pd "] ", offset);  // PP is untagged
-#elif defined(TARGET_ARCH_ARM32)
+#elif defined(TARGET_ARCH_ARM)
     THR_Print("  [pp, #%" Pd "] ", offset - kHeapObjectTag);  // PP is tagged
 #else
     THR_Print("  [pp+0x%" Px "] ", offset - kHeapObjectTag);  // PP is tagged
@@ -17464,6 +17534,7 @@ void ICData::AddReceiverCheckInternal(
   data.SetAt(data_pos + CountIndexFor(kNumArgsTested),
              Smi::Handle(Smi::New(count)));
   if (is_tracking_exactness()) {
+    ASSERT(!exactness.IsHasExactSuperClass());
     data.SetAt(data_pos + ExactnessIndexFor(kNumArgsTested),
                Smi::Handle(Smi::New(exactness.Encode())));
   }

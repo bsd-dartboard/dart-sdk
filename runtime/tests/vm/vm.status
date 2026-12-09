@@ -27,6 +27,7 @@ dart/byte_array_test: Pass, Slow # Uses --opt-counter-threshold=10
 dart/data_uri_import_test/none: SkipByDesign
 dart/disassemble_aot_test: Pass, Slow # Spawns several subprocesses
 dart/emit_aot_size_info_flag_test: Pass, Slow # Spawns several subprocesses
+dart/ffi_trampoline_overwritten_snapshot_linux_test: Pass, Slow # Spawns several subprocesses
 dart/gc/*: Pass, Slow # Tests that involve expensive heap verification steps
 dart/gen_snapshot_include_resolved_urls_test: Pass, Slow # Spawns several subprocesses
 dart/hash_map_probes_limit_test: Pass, Slow # Test includes large program compilation.
@@ -97,6 +98,8 @@ cc/Inliner_*: SkipByDesign # Building flow graph is not supported from bytecode.
 cc/IsolateReload_ChangeInstanceFormat7: SkipByDesign # Bytecode doesn't support changing type parameters even in unused classes.
 cc/IsolateReload_EnumWithSet: SkipByDesign # Bytecode doesn't support KernelProgramInfo.
 cc/IsolateReload_RegressB179030011: SkipByDesign # Bytecode doesn't support concatenated kernel programs.
+cc/IsolateReload_SuperclassBaseTables_UnfinalizedSubclassInOtherLib: SkipByDesign # Bytecode doesn't support changing type parameters even in unused classes.
+cc/IsolateReload_SuperclassBaseTables_UnfinalizedTypeParamGrow: SkipByDesign # Bytecode doesn't support changing type parameters even in unused classes.
 cc/IsolateReload_TypeIdentityParameter: SkipByDesign # dart:mirrors is not supported.
 cc/LICM_Deopt_*: SkipByDesign # JIT compilation is not supported from bytecode.
 cc/LoadOptimizer_Redundant*: SkipByDesign # Building flow graph is not supported from bytecode.
@@ -112,6 +115,8 @@ cc/Profiler_InliningIntervalBoundary: SkipByDesign # Tests profiling of inlined 
 cc/Profiler_SourcePositionOptimized: SkipByDesign # Tests profiling of optimized code.
 cc/RangeAnalysis_*: SkipByDesign # Building flow graph is not supported from bytecode.
 cc/ReachabilityFence_*: SkipByDesign # Building flow graph is not supported from bytecode.
+cc/ScriptLazySource: SkipByDesign # Bytecode eagerly loads script sources as Strings.
+cc/ScriptLazySourceConcatenatedKernel: SkipByDesign # Bytecode doesn't support concatenated kernel programs.
 cc/SecondExit*: SkipByDesign # Building flow graph is not supported from bytecode.
 cc/SourceReport_Coverage_LibrariesAlreadyCompiled: SkipByDesign # Classes in bytecode are finalized when loaded.
 cc/SourceReport_Coverage_UnusedClass_NoForceCompile: SkipByDesign # Classes in bytecode are finalized when loaded.
@@ -155,6 +160,7 @@ dart/base_il_serialization: SkipByDesign # Serialization currently supported onl
 dart/disassemble_aot_test: SkipByDesign # runs gen snapshot.
 dart/elf_eh_frame_hdr_backtrace_test: SkipByDesign # Tests AOT ELF unwinding.
 dart/entrypoints/aot/*: SkipByDesign # These tests should only run on AOT.
+dart/ffi_trampoline_overwritten_snapshot_linux_test: SkipByDesign # runs gen snapshot.
 
 [ $compiler == fasta ]
 dart/data_uri_import_test/badencodeddate: CompileTimeError
@@ -179,6 +185,7 @@ dart/spawn_shutdown_test: Pass, Slow # VM Shutdown test, It can take some time f
 cc/CoreSnapshotSize: SkipByDesign # Imports dart:mirrors
 cc/CreateMirrorSystem: SkipByDesign # Imports dart:mirrors
 cc/StandaloneSnapshotSize: SkipByDesign # Imports dart:mirrors
+dart/ffi_callbacks_must_remap_test: SkipByDesign # Uses non-product flag --ffi_callbacks_must_remap.
 dart/gen_snapshot_include_resolved_urls_test: SkipByDesign # Script URLs not included in product gen_snapshot
 dart/stream_timeline_to_test: SkipByDesign # VM service isn't supported in PRODUCT mode.
 dart/symbolized_crash_test: Skip # Stack dump code excluded from product mode
@@ -336,6 +343,10 @@ dart/language/no_such_method_error_message_callable_vm_test: SkipByDesign # Expe
 dart/language/no_such_method_error_message_vm_test: SkipByDesign # Looks for unobfuscated name in error message
 dart/regress_37382_test: SkipByDesign # Matches the type arguments names
 
+[ $compiler == dart2bytecode && $mode == product ]
+dart/asserts_test: SkipByDesign # Relies on string comparison of exception message which may return '<optimized out>'
+dart/language/regress_27671_test: SkipByDesign # Relies on string comparison of exception message which may return '<optimized out>'
+
 [ $compiler == dartk && $mode == product && $runtime == vm ]
 cc/CorelibIsolateStartup: Timeout, Pass
 dart/language/lazy_async_exception_stack2_test: SkipByDesign
@@ -453,6 +464,7 @@ dart/entrypoints_verification_test: SkipByDesign # Enough to test on x64 Linux.
 
 [ $builder_tag == crossword || $builder_tag == crossword_ast ]
 dart/emit_aot_size_info_flag_test: SkipByDesign # The test itself cannot determine the location of gen_snapshot (only tools/test.py knows where it is).
+dart/ffi_trampoline_overwritten_snapshot_linux_test: SkipByDesign # The test doesn't know location of cross-platform gen_snapshot.
 dart/gen_snapshot_include_resolved_urls_test: SkipByDesign # The test doesn't know location of cross-platform gen_snapshot.
 dart/sdk_hash_test: SkipByDesign # The test doesn't know location of cross-platform gen_snapshot
 dart/split_aot_kernel_generation2_test: SkipByDesign # The test doesn't know location of cross-platform gen_snapshot
@@ -481,6 +493,9 @@ dart/data_uri_spawn_test: SkipByDesign # Isolate.spawnUri
 dart/finalizer/finalizer_isolate_groups_run_gc_test: SkipByDesign # uses spawnUri.
 dart/isolates/send_object_to_spawn_uri_isolate_test: SkipByDesign # uses spawnUri
 dart/issue32950_test: SkipByDesign # uses spawnUri.
+
+[ $system != linux || $simulator ]
+dart/ffi_trampoline_overwritten_snapshot_linux_test: SkipByDesign
 
 [ $system != macos || $simulator ]
 dart/thread_priority_macos_test: SkipByDesign

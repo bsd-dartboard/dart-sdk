@@ -9,7 +9,7 @@ import 'package:cfg/ir/functions.dart';
 import 'package:cfg/ir/global_context.dart';
 import 'package:kernel/ast.dart';
 import 'package:kernel/class_hierarchy.dart'
-    show ClassHierarchy, ClassHierarchySubtypes, ClosedWorldClassHierarchy;
+    show ClassHierarchySubtypes, ClosedWorldClassHierarchy;
 import 'package:kernel/core_types.dart';
 import 'package:kernel/library_index.dart';
 import 'package:kernel/names.dart';
@@ -477,14 +477,13 @@ class Translator with KernelNodes {
     this.component,
     this.coreTypes,
     this.index,
+    this.hierarchy,
     this.recordClasses,
     this.loadingMap,
     this._moduleOutputData,
     this.options,
   ) : symbols = Symbols(options.minify),
       libraries = component.libraries,
-      hierarchy =
-          ClassHierarchy(component, coreTypes) as ClosedWorldClassHierarchy,
       exportNamer = Namer(minify: options.minify) {
     typeEnvironment = TypeEnvironment(coreTypes, hierarchy);
     subtypes = hierarchy.computeSubtypesInformation();
@@ -1042,6 +1041,26 @@ class Translator with KernelNodes {
   w.Tag getJsExceptionTag(w.ModuleBuilder module) =>
       _exceptionTags.getJsExceptionTag(module);
 
+  /// Whether a `catch` guard has the right type to catch JS exceptions.
+  ///
+  /// JS exceptions are only caught as: `dynamic`, `Object`, an extension of
+  /// `JSValue` like `JSObject`.
+  ///
+  /// Note that the guard type can be nullable, but the value for the exception
+  /// needs to be non-null regardless of the guard type, as per Dart semantics.
+  bool guardCanMatchJSException(DartType guard) {
+    if (options.standalone) {
+      // Standalone mode doesn't run in a JavaScript context and doesn't have JS
+      // exceptions.
+      return false;
+    }
+
+    return typeEnvironment.isSubtypeOf(
+      InterfaceType(jsValueClass, Nullability.nonNullable),
+      guard.extensionTypeErasure,
+    );
+  }
+
   w.ValueType translateReturnType(DartType type) {
     if (type is NeverType && !type.isPotentiallyNullable) {
       return const w.RefType.none(nullable: false);
@@ -1232,7 +1251,7 @@ class Translator with KernelNodes {
     return cache.putIfAbsent(
       type,
       () => typesBuilder.defineArray(
-        "${mutable ? '' : 'Immutable'}Array<$name>",
+        name: "${mutable ? '' : 'Immutable'}Array<$name>",
         elementType: w.FieldType(type, mutable: mutable),
       ),
     );
@@ -2651,6 +2670,20 @@ class Translator with KernelNodes {
     });
   }
 
+  /// The linear memory that `dart:_js_helper` uses as a staging buffer for
+  /// copying bytes between JS typed arrays and Wasm arrays.
+  ///
+  /// JS needs a typed array view of it, so the main module exports it.
+  ///
+  /// See sdk/lib/_internal/wasm/js/js_helper_patch.dart how this is used.
+  late final w.Memory typedDataCopyMemory = () {
+    const exportName = r'$copyMemory';
+    exportNamer.reserveName(exportName);
+    final memory = mainModule.memories.define(false, 1, 1);
+    mainModule.exports.export(exportName, memory);
+    return memory;
+  }();
+
   w.Global interopGlobal(Procedure topLevelExternalGlobalGetter) {
     return _globalsForGlobalInterop.putIfAbsent(
       topLevelExternalGlobalGetter,
@@ -2759,7 +2792,7 @@ class Translator with KernelNodes {
   ) {
     if (type == w.HeapType.struct) {
       final structType = typesBuilder.defineStruct(
-        name,
+        name: name,
         brand: options.uniqueTypes,
       );
       b.struct_new(structType);

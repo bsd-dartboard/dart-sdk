@@ -712,6 +712,8 @@ import 'override_on_non_overriding_setter_test.dart'
     as override_on_non_overriding_setter;
 import 'packed_annotation_alignment_test.dart' as packed_annotation_alignment;
 import 'packed_annotation_test.dart' as packed_annotation;
+import 'part_across_lib_directory_test.dart' as part_across_lib_directory;
+import 'part_in_different_package_test.dart' as part_in_different_package;
 import 'part_of_non_part_test.dart' as part_of_non_part;
 import 'pattern_assignment_not_local_variable_test.dart'
     as pattern_assignment_not_local_variable;
@@ -956,6 +958,8 @@ import 'wrong_number_of_type_arguments_test.dart'
     as wrong_number_of_type_arguments;
 import 'wrong_type_parameter_variance_in_superinterface_test.dart'
     as wrong_type_parameter_variance_in_superinterface;
+import 'wrong_type_parameter_variance_position_test.dart'
+    as wrong_type_parameter_variance_position;
 import 'yield_each_in_non_generator_test.dart' as yield_each_in_non_generator;
 import 'yield_in_non_generator_test.dart' as yield_in_non_generator;
 import 'yield_of_invalid_type_test.dart' as yield_of_invalid_type;
@@ -1419,6 +1423,8 @@ main() {
     override_on_non_overriding_setter.main();
     packed_annotation.main();
     packed_annotation_alignment.main();
+    part_across_lib_directory.main();
+    part_in_different_package.main();
     part_of_non_part.main();
     pattern_assignment_not_local_variable.main();
     pattern_never_matches_value_type.main();
@@ -1580,6 +1586,7 @@ main() {
     wrong_number_of_type_arguments_extension.main();
     wrong_number_of_type_arguments.main();
     wrong_type_parameter_variance_in_superinterface.main();
+    wrong_type_parameter_variance_position.main();
     yield_each_in_non_generator.main();
     yield_in_non_generator.main();
     yield_of_invalid_type.main();

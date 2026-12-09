@@ -957,19 +957,8 @@ class InstructionsBuilder with Builder<ir.Instructions> {
   /// Emit a `call_ref` instruction.
   void call_ref(ir.FunctionType type) {
     assert(
-      (() {
-        if (!_reachable) return true;
-        final actualRefType = _topOfStack;
-        if (actualRefType is! ir.RefType) return false;
-        final actualFuncType = actualRefType.heapType;
-        if (actualFuncType is! ir.FunctionType) return false;
-        return actualFuncType.isStructurallyEqualTo(type);
-      })(),
-      '$_topOfStack != $type',
-    );
-    assert(
       _verifyTypes(
-        [...type.inputs, ir.RefType.func(nullable: true)],
+        [...type.inputs, ir.RefType.def(type, nullable: true)],
         type.outputs,
         trace: ['call_ref', type],
       ),
@@ -3116,6 +3105,18 @@ class InstructionsBuilder with Builder<ir.Instructions> {
       ),
     );
     _add(const ir.F32Sub());
+  }
+
+  /// Emit an `f64.abs` instruction.
+  void f64_abs() {
+    assert(
+      _verifyTypes(
+        const [ir.NumType.f64],
+        const [ir.NumType.f64],
+        trace: const ['f64.abs'],
+      ),
+    );
+    _add(const ir.F64Abs());
   }
 
   /// Emit an `f64.neg` instruction.

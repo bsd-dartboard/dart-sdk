@@ -9,6 +9,8 @@
 #error "Should not include runtime"
 #endif
 
+#include <type_traits>
+
 #include "platform/assert.h"
 #include "platform/thread_sanitizer.h"
 #include "vm/class_id.h"
@@ -64,6 +66,7 @@ class ICDataDeserializationCluster;
 class IntDeserializationCluster;
 class InterfaceTypeDeserializationCluster;
 class LibraryDeserializationCluster;
+class LineStartsDeserializationCluster;
 class ListDeserializationCluster;
 class MapDeserializationCluster;
 class ObjectPoolDeserializationCluster;
@@ -524,7 +527,7 @@ class UntaggedObject {
       intptr_t bit = sizeof(UntaggedObject) / kCompressedWordSize;
       for (CompressedObjectPtr* current = first; current <= last; current++) {
         if (!unboxed_fields_bitmap.Get(bit++)) {
-          visitor->VisitCompressedPointers(heap_base(), current, current);
+          visitor->VisitCompressedPointer(heap_base(), current);
         }
       }
     } else {
@@ -536,6 +539,15 @@ class UntaggedObject {
 
   template <class V>
   DART_FORCE_INLINE intptr_t VisitPointersNonvirtual(V* visitor) {
+    static_assert(std::is_final_v<V>,
+                  "V must be final to guarantee non-virtual dispatch");
+    static_assert(std::is_same_v<decltype(&V::VisitCompressedPointers),
+                                 void (V::*)(uword, CompressedObjectPtr*,
+                                             CompressedObjectPtr*)>,
+                  "V must define VisitCompressedPointers directly");
+    static_assert(std::is_same_v<decltype(&V::VisitCompressedPointer),
+                                 void (V::*)(uword, CompressedObjectPtr*)>,
+                  "V must define VisitCompressedPointer directly");
     // Fall back to virtual variant for predefined classes
     intptr_t class_id = GetClassId();
     if (class_id < kNumPredefinedCids) {
@@ -557,7 +569,7 @@ class UntaggedObject {
       intptr_t bit = sizeof(UntaggedObject) / kCompressedWordSize;
       for (CompressedObjectPtr* current = first; current <= last; current++) {
         if (!unboxed_fields_bitmap.Get(bit++)) {
-          visitor->V::VisitCompressedPointers(heap_base(), current, current);
+          visitor->V::VisitCompressedPointer(heap_base(), current);
         }
       }
     } else {
@@ -1821,7 +1833,9 @@ class alignas(8) UntaggedScript : public UntaggedObject {
 #endif  // !defined(PRODUCT) && !defined(DART_PRECOMPILED_RUNTIME)
   COMPRESSED_POINTER_FIELD(ArrayPtr, debug_positions)
   COMPRESSED_POINTER_FIELD(KernelProgramInfoPtr, kernel_program_info)
-  COMPRESSED_POINTER_FIELD(StringPtr, source)
+  // Either a StringPtr, a TypedDataViewPtr (lazy UTF-8 bytes in the kernel
+  // binary), or null.
+  COMPRESSED_POINTER_FIELD(ObjectPtr, source)
   VISIT_TO(source)
   CompressedObjectPtr* to_snapshot(Snapshot::Kind kind) {
     switch (kind) {
@@ -3517,6 +3531,7 @@ class UntaggedTypedData : public UntaggedTypedDataBase {
   friend class ObjectPoolSerializationCluster;
   friend class UntaggedObjectPool;
   friend class module_snapshot::CatchEntryMovesDeserializationCluster;
+  friend class module_snapshot::LineStartsDeserializationCluster;
 };
 
 // All _*ArrayView/_ByteDataView classes share the same layout.

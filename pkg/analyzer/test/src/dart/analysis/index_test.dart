@@ -540,6 +540,65 @@ void f() {}
 ''');
   }
 
+  test_ClassElement_reference_comment_typeArguments() async {
+    var result = await _indexTestCode(r'''
+import 'test.dart' as p;
+
+class A<T> {
+  A();
+}
+
+/// [A<A>] and [p.A<p.A<A>>?] and [A<A?>].
+/// [A<A>.new] and [p<A>.A<A>.new].
+void f() {}
+''');
+
+    var element = result.findElement.class_('A');
+
+    assertElementIndexText(result, element, r'''
+import 'test.dart' as p;
+
+class A<T> {
+  A();
+  ^ IS_REFERENCED_BY
+}
+
+/// [A<A>] and [p.A<p.A<A>>?] and [A<A?>].
+     ^ IS_REFERENCED_BY
+       ^ IS_REFERENCED_BY
+                  ^ IS_REFERENCED_BY qualified
+                      ^ IS_REFERENCED_BY qualified
+                        ^ IS_REFERENCED_BY
+                                   ^ IS_REFERENCED_BY
+                                     ^ IS_REFERENCED_BY
+/// [A<A>.new] and [p<A>.A<A>.new].
+     ^ IS_REFERENCED_BY
+       ^ IS_REFERENCED_BY
+                      ^ IS_REFERENCED_BY
+                         ^ IS_REFERENCED_BY qualified
+                           ^ IS_REFERENCED_BY
+void f() {}
+''');
+
+    assertElementIndexText(
+      result,
+      result.findElement.unnamedConstructor('A'),
+      r'''
+import 'test.dart' as p;
+
+class A<T> {
+  A();
+}
+
+/// [A<A>] and [p.A<p.A<A>>?] and [A<A?>].
+/// [A<A>.new] and [p<A>.A<A>.new].
+          ^^^ IS_REFERENCED_BY_CONSTRUCTOR_COMMENT_REFERENCE qualified
+                              ^^^ IS_REFERENCED_BY_CONSTRUCTOR_COMMENT_REFERENCE qualified
+void f() {}
+''',
+    );
+  }
+
   test_ClassElement_reference_constructorDeclaration() async {
     var result = await _indexTestCode(r'''
 class A {
@@ -2672,7 +2731,7 @@ void f() {
 class A {
   int foo;
   A({this.foo = 0});
-  A.foo() : foo = 0;
+  A.named() : foo = 0;
 
   void useField() {
     foo;
@@ -2741,8 +2800,8 @@ class A {
   int foo;
   A({this.foo = 0});
           ^^^ field IS_WRITTEN_BY qualified
-  A.foo() : foo = 0;
-            ^^^ field IS_WRITTEN_BY qualified
+  A.named() : foo = 0;
+              ^^^ field IS_WRITTEN_BY qualified
 
   void useField() {
     foo;
@@ -6075,6 +6134,8 @@ void useOperator(A a, A? b) {
 
     assertElementIndexText(result, element, r'''
 /// [operator []] and [A.operator []]
+              ^^ IS_REFERENCED_BY
+                                  ^^ IS_REFERENCED_BY qualified
 class A {
   num operator [](int i) => 0;
 }
@@ -6272,6 +6333,8 @@ void useOperator(E e) {
 
     assertElementIndexText(result, element, r'''
 /// [operator []] and [E.operator []]
+              ^^ IS_REFERENCED_BY
+                                  ^^ IS_REFERENCED_BY qualified
 enum E {
   v;
   int operator [](int index) => 0;
@@ -6299,6 +6362,8 @@ void useOperator(E e) {
 
     assertElementIndexText(result, element, r'''
 /// [operator []=] and [E.operator []=]
+              ^^^ IS_REFERENCED_BY
+                                   ^^^ IS_REFERENCED_BY qualified
 enum E {
   v;
   operator []=(int index, int value) {}
@@ -6381,6 +6446,8 @@ void useOperator(int e) {
 
     assertElementIndexText(result, element, r'''
 /// [operator []] and [E.operator []]
+              ^^ IS_REFERENCED_BY
+                                  ^^ IS_REFERENCED_BY qualified
 extension E on int {
   int operator [](int index) => 0;
 }
@@ -6406,6 +6473,8 @@ void useOperator(int e) {
 
     assertElementIndexText(result, element, r'''
 /// [operator []=] and [E.operator []=]
+              ^^^ IS_REFERENCED_BY
+                                   ^^^ IS_REFERENCED_BY qualified
 extension E on int {
   operator []=(int index, int value) {}
 }
@@ -6500,6 +6569,8 @@ void useOperator(A a) {
 
     assertElementIndexText(result, element, r'''
 /// [operator []] and [A.operator []]
+              ^^ IS_REFERENCED_BY
+                                  ^^ IS_REFERENCED_BY qualified
 extension type A(int it) {
   int operator [](int index) => 0;
 }
@@ -6525,6 +6596,8 @@ void useOperator(A a) {
 
     assertElementIndexText(result, element, r'''
 /// [operator []=] and [A.operator []=]
+              ^^^ IS_REFERENCED_BY
+                                   ^^^ IS_REFERENCED_BY qualified
 extension type A(int it) {
   operator []=(int index, int value) {}
 }
@@ -6619,6 +6692,8 @@ void useOperator(M m) {
 
     assertElementIndexText(result, element, r'''
 /// [operator []] and [M.operator []]
+              ^^ IS_REFERENCED_BY
+                                  ^^ IS_REFERENCED_BY qualified
 mixin M {
   int operator [](int index) => 0;
 }
@@ -6644,6 +6719,8 @@ void useOperator(M m) {
 
     assertElementIndexText(result, element, r'''
 /// [operator []=] and [M.operator []=]
+              ^^^ IS_REFERENCED_BY
+                                   ^^^ IS_REFERENCED_BY qualified
 mixin M {
   operator []=(int index, int value) {}
 }
@@ -8135,6 +8212,26 @@ void f(p) {
   p.x();
     ^ x IS_INVOKED_BY qualified
 }
+''',
+    );
+  }
+
+  test_usedName_unqualified_comment_typeArguments() async {
+    var result = await _indexTestCode('''
+class A<T> {}
+
+/// [A<B>] and [A<void>]
+void f() {}
+''');
+    assertNamesIndexText(
+      result,
+      {'B', 'void'},
+      r'''
+class A<T> {}
+
+/// [A<B>] and [A<void>]
+       ^ B IS_READ_BY
+void f() {}
 ''',
     );
   }

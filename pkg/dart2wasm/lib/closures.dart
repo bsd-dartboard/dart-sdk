@@ -230,6 +230,7 @@ class ClosureLayouter extends RecursiveVisitor {
   //
   late final w.StructType _vtableBaseStructUninitialized = _defineStruct(
     "#VtableBase",
+    isFinal: false,
   );
 
   /// Base struct for all closure vtables.
@@ -275,6 +276,7 @@ class ClosureLayouter extends RecursiveVisitor {
         mutable: false,
       ),
     },
+    isFinal: false,
     brand: true,
   );
 
@@ -287,6 +289,7 @@ class ClosureLayouter extends RecursiveVisitor {
   late final w.StructType nonGenericVtableBaseStruct = _defineStruct(
     "#NonGenericVtableBase",
     superType: vtableBaseStruct,
+    isFinal: false,
   );
 
   /// Base struct for generic closure vtables.
@@ -322,6 +325,7 @@ class ClosureLayouter extends RecursiveVisitor {
       ),
     },
     superType: vtableBaseStruct,
+    isFinal: false,
   );
 
   late final int vtableInstantiationTypeComparisonFunctionIndex =
@@ -372,6 +376,7 @@ class ClosureLayouter extends RecursiveVisitor {
       'functionType': w.FieldType(functionTypeType, mutable: false),
     },
     superType: translator.closureInfo.struct,
+    isFinal: false,
   );
 
   w.RefType get typeType => translator.types.nonNullableTypeType;
@@ -391,6 +396,7 @@ class ClosureLayouter extends RecursiveVisitor {
           for (int i = 0; i < numTypes; ++i) 'typeArgument$i': typeField,
         },
         superType: instantiationContextBaseStruct,
+        isFinal: false,
       ),
     );
   }
@@ -435,6 +441,7 @@ class ClosureLayouter extends RecursiveVisitor {
     String name, {
     Map<String, w.FieldType>? namedFields,
     w.StructType? superType,
+    required bool isFinal,
     bool? brand,
   }) {
     final fields = <w.FieldType>[...?superType?.fields];
@@ -445,10 +452,11 @@ class ClosureLayouter extends RecursiveVisitor {
       fieldNames[index] = name;
     });
     return translator.typesBuilder.defineStruct(
-      name,
+      name: name,
       fields: fields,
       fieldNames: fieldNames,
       superType: superType,
+      isFinal: isFinal,
       brand: brand ?? translator.options.uniqueTypes,
     );
   }
@@ -572,6 +580,11 @@ class ClosureLayouter extends RecursiveVisitor {
     final vtableFields = <w.FieldType>[...parentVtableStruct.fields];
     final vtableFieldNames = <int, String>{...parentVtableStruct.fieldNames};
 
+    // Representations without named parameters may be extended lazily by
+    // higher-arity representations or named-parameter clusters, while cluster
+    // representations are always leaves.
+    final isFinal = names.isNotEmpty;
+
     ClosureRepresentation? instantiatedRepresentation;
     if (typeCount > 0) {
       // Add or set vtable field for the instantiation function.
@@ -594,6 +607,7 @@ class ClosureLayouter extends RecursiveVisitor {
             [inputType, ...List.filled(typeCount, typeType)],
             [outputType],
             superType: instantiationTypeOfParent,
+            isFinal: isFinal,
           );
       w.FieldType functionFieldType = w.FieldType(
         w.RefType.def(instantiationFunctionType, nullable: false),
@@ -620,10 +634,11 @@ class ClosureLayouter extends RecursiveVisitor {
     }
 
     final w.StructType vtableStruct = translator.typesBuilder.defineStruct(
-      vtableName,
+      name: vtableName,
       fields: vtableFields,
       fieldNames: vtableFieldNames,
       superType: parentVtableStruct,
+      isFinal: isFinal,
       brand: translator.options.uniqueTypes,
     );
 
@@ -643,10 +658,11 @@ class ClosureLayouter extends RecursiveVisitor {
       mutable: false,
     );
     final closureStruct = translator.typesBuilder.defineStruct(
-      closureName,
+      name: closureName,
       fields: closureFields,
       fieldNames: closureStructSuper.fieldNames,
       superType: closureStructSuper,
+      isFinal: isFinal,
       brand: translator.options.uniqueTypes,
     );
 
@@ -659,7 +675,7 @@ class ClosureLayouter extends RecursiveVisitor {
         ...nameTags,
       ].join("-");
       instantiationContextStruct = translator.typesBuilder.defineStruct(
-        instantiationContextName,
+        name: instantiationContextName,
         fields: [
           w.FieldType(
             w.RefType.def(closureStruct, nullable: false),
@@ -1591,7 +1607,7 @@ class Closures {
       }
 
       context.struct = translator.typesBuilder.defineStruct(
-        name,
+        name: name,
         fields: fields,
         brand: translator.options.uniqueTypes,
       );

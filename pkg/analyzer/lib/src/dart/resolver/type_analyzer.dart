@@ -2731,21 +2731,6 @@ class TypeAnalyzer extends ThrowingAstVisitor2<void>
   }
 
   @override
-  void visitConstructorInvocation(
-    covariant ConstructorInvocationImpl node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    inferenceLogWriter?.enterExpression(node, contextType);
-    checkUnreachableNode(node);
-    // Types are resolved in an earlier phase, but type arguments can contain
-    // invalid default-value expressions that still need expression resolution.
-    node.constructorReference.typeReference.typeArguments?.accept2(this);
-    constructorInvocationResolver.resolve(node, contextType: contextType);
-    _insertImplicitCallTearOff(node, contextType: contextType);
-    inferenceLogWriter?.exitExpression(node);
-  }
-
-  @override
   void visitConstructorReference2(covariant ConstructorReference2Impl node) {
     elementResolver.visitConstructorReference2(node);
   }
@@ -2920,7 +2905,7 @@ class TypeAnalyzer extends ThrowingAstVisitor2<void>
 
     var fragment = node.declaredFragment!;
     var initializer = fragment.constantInitializer2;
-    if (initializer is ConstructorInvocationImpl) {
+    if (initializer is TypeQualifiedConstructorInvocationImpl) {
       var constructorReference = initializer.constructorReference;
       var constructorElement = constructorReference.element;
       if (constructorElement != null) {
@@ -4012,6 +3997,7 @@ class TypeAnalyzer extends ThrowingAstVisitor2<void>
       node.pattern,
       node.expression2,
       isFinal: node.keyword.keyword == Keyword.FINAL,
+      variables: const {},
       beforePatternOffset: node.keyword.offset,
       beforeInitializerOffset: node.equals.offset,
       endOffset: node.end,
@@ -4809,6 +4795,21 @@ class TypeAnalyzer extends ThrowingAstVisitor2<void>
   void visitTypeParameterList(TypeParameterList node) {
     checkUnreachableNode(node);
     node.visitChildren2(this);
+  }
+
+  @override
+  void visitTypeQualifiedConstructorInvocation(
+    covariant TypeQualifiedConstructorInvocationImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    inferenceLogWriter?.enterExpression(node, contextType);
+    checkUnreachableNode(node);
+    // Types are resolved in an earlier phase, but type arguments can contain
+    // invalid default-value expressions that still need expression resolution.
+    node.constructorReference.typeReference.typeArguments?.accept2(this);
+    constructorInvocationResolver.resolve(node, contextType: contextType);
+    _insertImplicitCallTearOff(node, contextType: contextType);
+    inferenceLogWriter?.exitExpression(node);
   }
 
   @override
@@ -6025,7 +6026,7 @@ class TypeAnalyzer extends ThrowingAstVisitor2<void>
     required DiagnosticReporter diagnosticReporter,
   }) {
     String? name;
-    if (nameNode is ConstructorInvocation) {
+    if (nameNode is TypeQualifiedConstructorInvocation) {
       var constructorReference = nameNode.constructorReference;
       name =
           constructorReference.selector?.name2.lexeme ??

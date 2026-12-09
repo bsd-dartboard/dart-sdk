@@ -22,13 +22,13 @@ void main() {
 class GeneratedRelevanceTablesTest {
   void test_fallback_doesNotMixDatasets() {
     var data = RelevanceData()
-      ..recordElementKind('elementsOnly', .CLASS)
-      ..recordKeyword('keywordsOnly', .RETURN);
+      ..recordElementKind(CompletionLocation.annotationName, .CLASS)
+      ..recordKeyword(CompletionLocation.asExpressionType, .RETURN);
     var testData = RelevanceData()
-      ..recordElementKind('elementsOnly', .FIELD)
-      ..recordKeyword('elementsOnly', .FACTORY)
-      ..recordElementKind('keywordsOnly', .FIELD)
-      ..recordKeyword('keywordsOnly', .FACTORY);
+      ..recordElementKind(CompletionLocation.annotationName, .FIELD)
+      ..recordKeyword(CompletionLocation.annotationName, .FACTORY)
+      ..recordElementKind(CompletionLocation.asExpressionType, .FIELD)
+      ..recordKeyword(CompletionLocation.asExpressionType, .FACTORY);
 
     var tables = GeneratedRelevanceTables.compute(
       data: data,
@@ -41,18 +41,18 @@ class GeneratedRelevanceTablesTest {
     var keywordRange = ProbabilityRange(lower: 0.5, upper: 1.0);
 
     expect(tables.elementKindRelevance, {
-      'elementsOnly': {ElementKind.CLASS: fullRange},
+      CompletionLocation.annotationName: {ElementKind.CLASS: fullRange},
     });
     expect(tables.keywordRelevance, {
-      'keywordsOnly': {'return': fullRange},
+      CompletionLocation.asExpressionType: {'return': fullRange},
     });
     expect(tables.testElementKindRelevance, {
-      'elementsOnly': {ElementKind.FIELD: kindRange},
-      'keywordsOnly': {ElementKind.FIELD: kindRange},
+      CompletionLocation.annotationName: {ElementKind.FIELD: kindRange},
+      CompletionLocation.asExpressionType: {ElementKind.FIELD: kindRange},
     });
     expect(tables.testKeywordRelevance, {
-      'elementsOnly': {'factory': keywordRange},
-      'keywordsOnly': {'factory': keywordRange},
+      CompletionLocation.annotationName: {'factory': keywordRange},
+      CompletionLocation.asExpressionType: {'factory': keywordRange},
     });
   }
 
@@ -62,15 +62,15 @@ class GeneratedRelevanceTablesTest {
 
     // Non-test data has 10 * 2 = 20 samples, at the threshold.
     for (var i = 0; i < 10; i++) {
-      data.recordElementKind('testLocation', .CLASS);
-      data.recordKeyword('testLocation', .CLASS);
+      data.recordElementKind(CompletionLocation.blockStatement, .CLASS);
+      data.recordKeyword(CompletionLocation.blockStatement, .CLASS);
     }
     // Test data has 10 + 9 = 19 samples, just below the threshold.
     for (var i = 0; i < 10; i++) {
-      testData.recordElementKind('testLocation', .ENUM);
+      testData.recordElementKind(CompletionLocation.blockStatement, .ENUM);
     }
     for (var i = 0; i < 9; i++) {
-      testData.recordKeyword('testLocation', .ENUM);
+      testData.recordKeyword(CompletionLocation.blockStatement, .ENUM);
     }
 
     var tables = GeneratedRelevanceTables.compute(
@@ -79,14 +79,21 @@ class GeneratedRelevanceTablesTest {
       minimumSampleCount: 20,
     );
 
-    expect(tables.elementKindRelevance['testLocation']?.keys, [
-      ElementKind.CLASS,
+    expect(
+      tables.elementKindRelevance[CompletionLocation.blockStatement]?.keys,
+      [ElementKind.CLASS],
+    );
+    expect(tables.keywordRelevance[CompletionLocation.blockStatement]?.keys, [
+      'class',
     ]);
-    expect(tables.keywordRelevance['testLocation']?.keys, ['class']);
-    expect(tables.testElementKindRelevance['testLocation']?.keys, [
-      ElementKind.CLASS,
-    ]);
-    expect(tables.testKeywordRelevance['testLocation']?.keys, ['class']);
+    expect(
+      tables.testElementKindRelevance[CompletionLocation.blockStatement]?.keys,
+      [ElementKind.CLASS],
+    );
+    expect(
+      tables.testKeywordRelevance[CompletionLocation.blockStatement]?.keys,
+      ['class'],
+    );
   }
 
   void test_minimumSampleCount_fallbackToTest() {
@@ -95,15 +102,15 @@ class GeneratedRelevanceTablesTest {
 
     // Non-test data has 10 + 9 = 19 samples, just below the threshold.
     for (var i = 0; i < 10; i++) {
-      data.recordElementKind('testLocation', .CLASS);
+      data.recordElementKind(CompletionLocation.blockStatement, .CLASS);
     }
     for (var i = 0; i < 9; i++) {
-      data.recordKeyword('testLocation', .CLASS);
+      data.recordKeyword(CompletionLocation.blockStatement, .CLASS);
     }
     // Test data has 10 * 2 = 20 samples, at the threshold.
     for (var i = 0; i < 10; i++) {
-      testData.recordElementKind('testLocation', .ENUM);
-      testData.recordKeyword('testLocation', .ENUM);
+      testData.recordElementKind(CompletionLocation.blockStatement, .ENUM);
+      testData.recordKeyword(CompletionLocation.blockStatement, .ENUM);
     }
 
     var tables = GeneratedRelevanceTables.compute(
@@ -112,14 +119,21 @@ class GeneratedRelevanceTablesTest {
       minimumSampleCount: 20,
     );
 
-    expect(tables.elementKindRelevance['testLocation']?.keys, [
-      ElementKind.ENUM,
+    expect(
+      tables.elementKindRelevance[CompletionLocation.blockStatement]?.keys,
+      [ElementKind.ENUM],
+    );
+    expect(tables.keywordRelevance[CompletionLocation.blockStatement]?.keys, [
+      'enum',
     ]);
-    expect(tables.keywordRelevance['testLocation']?.keys, ['enum']);
-    expect(tables.testElementKindRelevance['testLocation']?.keys, [
-      ElementKind.ENUM,
-    ]);
-    expect(tables.testKeywordRelevance['testLocation']?.keys, ['enum']);
+    expect(
+      tables.testElementKindRelevance[CompletionLocation.blockStatement]?.keys,
+      [ElementKind.ENUM],
+    );
+    expect(
+      tables.testKeywordRelevance[CompletionLocation.blockStatement]?.keys,
+      ['enum'],
+    );
   }
 
   void test_minimumSampleCount_noCrossDatasetMixing() {
@@ -128,12 +142,12 @@ class GeneratedRelevanceTablesTest {
 
     // Non-test data meets the threshold with elements only (no keywords).
     for (var i = 0; i < 20; i++) {
-      data.recordElementKind('testLocation', .CLASS);
+      data.recordElementKind(CompletionLocation.blockStatement, .CLASS);
     }
     // Test data meets the threshold with both elements and keywords.
     for (var i = 0; i < 10; i++) {
-      testData.recordElementKind('testLocation', .ENUM);
-      testData.recordKeyword('testLocation', .ENUM);
+      testData.recordElementKind(CompletionLocation.blockStatement, .ENUM);
+      testData.recordKeyword(CompletionLocation.blockStatement, .ENUM);
     }
 
     var tables = GeneratedRelevanceTables.compute(
@@ -142,14 +156,19 @@ class GeneratedRelevanceTablesTest {
       minimumSampleCount: 20,
     );
 
-    expect(tables.elementKindRelevance['testLocation']?.keys, [
-      ElementKind.CLASS,
-    ]);
-    expect(tables.keywordRelevance['testLocation'], isNull);
-    expect(tables.testElementKindRelevance['testLocation']?.keys, [
-      ElementKind.ENUM,
-    ]);
-    expect(tables.testKeywordRelevance['testLocation']?.keys, ['enum']);
+    expect(
+      tables.elementKindRelevance[CompletionLocation.blockStatement]?.keys,
+      [ElementKind.CLASS],
+    );
+    expect(tables.keywordRelevance[CompletionLocation.blockStatement], isNull);
+    expect(
+      tables.testElementKindRelevance[CompletionLocation.blockStatement]?.keys,
+      [ElementKind.ENUM],
+    );
+    expect(
+      tables.testKeywordRelevance[CompletionLocation.blockStatement]?.keys,
+      ['enum'],
+    );
   }
 
   void test_minimumSampleCount_omitsBelowThreshold() {
@@ -158,10 +177,10 @@ class GeneratedRelevanceTablesTest {
 
     // Both only have 5 * 2 = 10 samples, below the threshold.
     for (var i = 0; i < 5; i++) {
-      data.recordElementKind('testLocation', .CLASS);
-      data.recordKeyword('testLocation', .CLASS);
-      testData.recordElementKind('testLocation', .CLASS);
-      testData.recordKeyword('testLocation', .CLASS);
+      data.recordElementKind(CompletionLocation.blockStatement, .CLASS);
+      data.recordKeyword(CompletionLocation.blockStatement, .CLASS);
+      testData.recordElementKind(CompletionLocation.blockStatement, .CLASS);
+      testData.recordKeyword(CompletionLocation.blockStatement, .CLASS);
     }
 
     var tables = GeneratedRelevanceTables.compute(
@@ -171,23 +190,35 @@ class GeneratedRelevanceTablesTest {
     );
 
     // Nothing falls back.
-    expect(tables.elementKindRelevance['testLocation'], isNull);
-    expect(tables.keywordRelevance['testLocation'], isNull);
-    expect(tables.testElementKindRelevance['testLocation'], isNull);
-    expect(tables.testKeywordRelevance['testLocation'], isNull);
+    expect(
+      tables.elementKindRelevance[CompletionLocation.blockStatement],
+      isNull,
+    );
+    expect(tables.keywordRelevance[CompletionLocation.blockStatement], isNull);
+    expect(
+      tables.testElementKindRelevance[CompletionLocation.blockStatement],
+      isNull,
+    );
+    expect(
+      tables.testKeywordRelevance[CompletionLocation.blockStatement],
+      isNull,
+    );
   }
 
   void test_precomputedFallback() {
     var data = RelevanceData()
-      ..recordElementKind('both', .CLASS)
-      ..recordKeyword('both', .CASE)
-      ..recordElementKind('nonTestOnly', .TOP_LEVEL_VARIABLE)
-      ..recordKeyword('nonTestOnly', .THROW);
+      ..recordElementKind(CompletionLocation.annotationName, .CLASS)
+      ..recordKeyword(CompletionLocation.annotationName, .CASE)
+      ..recordElementKind(
+        CompletionLocation.asExpressionType,
+        .TOP_LEVEL_VARIABLE,
+      )
+      ..recordKeyword(CompletionLocation.asExpressionType, .THROW);
     var testData = RelevanceData()
-      ..recordElementKind('both', .FIELD)
-      ..recordKeyword('both', .FACTORY)
-      ..recordElementKind('testOnly', .METHOD)
-      ..recordKeyword('testOnly', .MIXIN);
+      ..recordElementKind(CompletionLocation.annotationName, .FIELD)
+      ..recordKeyword(CompletionLocation.annotationName, .FACTORY)
+      ..recordElementKind(CompletionLocation.blockStatement, .METHOD)
+      ..recordKeyword(CompletionLocation.blockStatement, .MIXIN);
 
     var tables = GeneratedRelevanceTables.compute(
       data: data,
@@ -200,52 +231,148 @@ class GeneratedRelevanceTablesTest {
 
     expect(tables.elementKindRelevance, {
       // For the shared key, `CLASS` was in the non-test data.
-      'both': {ElementKind.CLASS: kindRange},
-      'nonTestOnly': {ElementKind.TOP_LEVEL_VARIABLE: kindRange},
-      'testOnly': {ElementKind.METHOD: kindRange},
+      CompletionLocation.annotationName: {ElementKind.CLASS: kindRange},
+      CompletionLocation.asExpressionType: {
+        ElementKind.TOP_LEVEL_VARIABLE: kindRange,
+      },
+      CompletionLocation.blockStatement: {ElementKind.METHOD: kindRange},
     });
     expect(tables.keywordRelevance, {
       // For the shared key, `case` was in the non-test data.
-      'both': {'case': keywordRange},
-      'nonTestOnly': {'throw': keywordRange},
-      'testOnly': {'mixin': keywordRange},
+      CompletionLocation.annotationName: {'case': keywordRange},
+      CompletionLocation.asExpressionType: {'throw': keywordRange},
+      CompletionLocation.blockStatement: {'mixin': keywordRange},
     });
     expect(tables.testElementKindRelevance, {
       // For the shared key, `FIELD` was in the test data.
-      'both': {ElementKind.FIELD: kindRange},
-      'nonTestOnly': {ElementKind.TOP_LEVEL_VARIABLE: kindRange},
-      'testOnly': {ElementKind.METHOD: kindRange},
+      CompletionLocation.annotationName: {ElementKind.FIELD: kindRange},
+      CompletionLocation.asExpressionType: {
+        ElementKind.TOP_LEVEL_VARIABLE: kindRange,
+      },
+      CompletionLocation.blockStatement: {ElementKind.METHOD: kindRange},
     });
     expect(tables.testKeywordRelevance, {
       // For the shared key, `factory` was in the test data.
-      'both': {'factory': keywordRange},
-      'nonTestOnly': {'throw': keywordRange},
-      'testOnly': {'mixin': keywordRange},
+      CompletionLocation.annotationName: {'factory': keywordRange},
+      CompletionLocation.asExpressionType: {'throw': keywordRange},
+      CompletionLocation.blockStatement: {'mixin': keywordRange},
     });
+  }
+
+  void test_roundTrip_keywordSequence() {
+    var data = RelevanceData()
+      ..recordKeywordSequence(CompletionLocation.compilationUnitDirective, [
+        .PART,
+        .OF,
+      ]);
+
+    var map = data.toMap();
+    expect(map, {
+      'compilationUnitDirective': {'kpart of': '1'},
+    });
+
+    var roundTripped = RelevanceData.fromMap(map);
+    var tables = GeneratedRelevanceTables.compute(
+      data: roundTripped,
+      testData: RelevanceData(),
+      minimumSampleCount: 1,
+    );
+
+    expect(
+      tables.keywordRelevance[CompletionLocation.compilationUnitDirective],
+      {'part of': ProbabilityRange(lower: 0.0, upper: 1.0)},
+    );
+    expect(
+      () => RelevanceData.fromMap({
+        'compilationUnitDirective': {'kpart invalid': '1'},
+      }),
+      throwsStateError,
+    );
   }
 }
 
 @reflectiveTest
 class RelevanceDataCollectorTest extends SingleUnitTest {
-  /// CompilationUnit_directive should record directives plus the first
-  /// top-level declaration, while `CompilationUnit_declaration` records all
-  /// top-level declarations.
-  Future<void> test_compilationUnitDirective() async {
+  /// `CompilationUnit_start` should record the first directive plus the first
+  /// top-level declaration, `CompilationUnit_directive` should record
+  /// subsequent directives plus the first top-level declaration, and
+  /// `CompilationUnit_declaration` should record all top-level declarations.
+  Future<void> test_compilationUnit() async {
+    newFile('$testPackageLibPath/part.dart', "part of 'test.dart';");
     var tables = await _computeTables('''
 import 'dart:async';
+part 'part.dart';
 
 class A {}
 enum B { a }
 ''');
+    var startKeywords =
+        tables.keywordRelevance[CompletionLocation.compilationUnitStart];
     var directiveKeywords =
         tables.keywordRelevance[CompletionLocation.compilationUnitDirective];
     var declarationKeywords =
         tables.keywordRelevance[CompletionLocation.compilationUnitDeclaration];
 
-    // Directive keywords, plus the first declaration.
-    expect(directiveKeywords?.keys, unorderedEquals(['import', 'class']));
-    // Top-level declarations.
+    expect(startKeywords?.keys, unorderedEquals(['import', 'class']));
+    expect(directiveKeywords?.keys, unorderedEquals(['part', 'class']));
     expect(declarationKeywords?.keys, unorderedEquals(['class', 'enum']));
+  }
+
+  Future<void> test_compilationUnitDirective_part() async {
+    newFile('$testPackageLibPath/part.dart', "part of 'test.dart';");
+    var tables = await _computeTables('''
+import 'dart:async';
+part 'part.dart';
+
+class A {}
+''');
+    var startKeywords =
+        tables.keywordRelevance[CompletionLocation.compilationUnitStart];
+    var directiveKeywords =
+        tables.keywordRelevance[CompletionLocation.compilationUnitDirective];
+
+    expect(startKeywords?.keys, unorderedEquals(['import', 'class']));
+    expect(directiveKeywords?.keys, unorderedEquals(['part', 'class']));
+  }
+
+  Future<void> test_compilationUnitStart_partOf() async {
+    newFile('$testPackageLibPath/lib.dart', "part 'test.dart';");
+    var tables = await _computeTables('''
+part of 'lib.dart';
+
+class A {}
+''');
+    var startKeywords =
+        tables.keywordRelevance[CompletionLocation.compilationUnitStart];
+    var directiveKeywords =
+        tables.keywordRelevance[CompletionLocation.compilationUnitDirective];
+
+    expect(startKeywords?.keys, unorderedEquals(['part of', 'class']));
+    expect(directiveKeywords?.keys, unorderedEquals(['class']));
+  }
+
+  /// `const A()` in a pattern is parsed as a `ConstantPattern` whose
+  /// `constKeyword` belongs to the pattern, so the pattern location records
+  /// only `const` while `ConstantPattern_expression` records `CONSTRUCTOR`.
+  Future<void> test_constantPattern_constConstructor() async {
+    var tables = await _computeTables('''
+class A {
+  const A();
+}
+
+void f(Object x) {
+  if (x case const A()) {}
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(elements[CompletionLocation.caseClausePattern], isNull);
+    expect(keywords[CompletionLocation.caseClausePattern]?.keys, ['const']);
+    expect(elements[CompletionLocation.constantPatternExpression]?.keys, [
+      ElementKind.CONSTRUCTOR,
+    ]);
+    expect(keywords[CompletionLocation.constantPatternExpression], isNull);
   }
 
   /// `dynamic` in type positions should be recorded as the keyword `dynamic`,
@@ -275,11 +402,15 @@ extension E on dynamic {}
       CompletionLocation.typeArgumentListArgument,
       CompletionLocation.extensionOnClauseExtendedType,
     ]) {
-      expect(keywords[location]?.keys, contains('dynamic'), reason: location);
+      expect(
+        keywords[location]?.keys,
+        contains('dynamic'),
+        reason: location.name,
+      );
       expect(
         elements[location]?.keys,
         isNot(contains(ElementKind.UNKNOWN)),
-        reason: location,
+        reason: location.name,
       );
     }
   }
@@ -327,6 +458,332 @@ void f() {
     expect(keywords[CompletionLocation.expressionStatementExpression], isNull);
   }
 
+  /// An `else` keyword in an `IfElement` is recorded under
+  /// `IfElement_afterThen`.
+  Future<void> test_ifElement_afterThen() async {
+    var tables = await _computeTables('''
+int foo() => 0;
+int bar() => 1;
+
+Object f(bool b) {
+  var list = [if (b) 1 else 2, if (b) 3, foo()];
+  var set = {if (b) 1 else 2, bar()};
+  return (list, set);
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(elements[CompletionLocation.ifElementAfterThen], isNull);
+    expect(keywords[CompletionLocation.ifElementAfterThen]?.keys, ['else']);
+
+    expect(elements[CompletionLocation.listLiteralElement]?.keys, [
+      ElementKind.FUNCTION,
+    ]);
+    expect(keywords[CompletionLocation.listLiteralElement]?.keys, ['if']);
+
+    expect(elements[CompletionLocation.setOrMapLiteralElement]?.keys, [
+      ElementKind.FUNCTION,
+    ]);
+    expect(keywords[CompletionLocation.setOrMapLiteralElement]?.keys, ['if']);
+  }
+
+  /// Statements immediately following an `else if` without a trailing `else`
+  /// should be recorded under `IfStatement_afterThen`, while statements
+  /// following an `else if` with a trailing `else` remain in `Block_statement`.
+  Future<void> test_ifStatement_afterElseIf() async {
+    var tables = await _computeTables('''
+void foo() {}
+
+void f(bool a, bool b) {
+  if (a) {} else if (b) {} else {}
+  if (a) {} else if (b) {}
+  foo();
+  return;
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(elements[CompletionLocation.ifStatementAfterThen]?.keys, [
+      ElementKind.FUNCTION,
+    ]);
+    expect(keywords[CompletionLocation.ifStatementAfterThen]?.keys, ['else']);
+
+    expect(elements[CompletionLocation.blockStatement], isNull);
+    expect(
+      keywords[CompletionLocation.blockStatement]?.keys,
+      unorderedEquals(['if', 'return']),
+    );
+  }
+
+  /// An `else` keyword and any statement immediately following an `if`
+  /// statement without an `else` clause should both be recorded under
+  /// `IfStatement_afterThen` (without duplicating into `Block_statement`),
+  /// while statements following an `if` with an `else` remain in
+  /// `Block_statement`.
+  Future<void> test_ifStatement_afterThen() async {
+    var tables = await _computeTables('''
+void foo() {}
+
+void f(bool b) {
+  if (b) {} else {}
+  if (b) {}
+  foo();
+  return;
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(elements[CompletionLocation.ifStatementAfterThen]?.keys, [
+      ElementKind.FUNCTION,
+    ]);
+    expect(keywords[CompletionLocation.ifStatementAfterThen]?.keys, ['else']);
+
+    expect(elements[CompletionLocation.blockStatement], isNull);
+    expect(
+      keywords[CompletionLocation.blockStatement]?.keys,
+      unorderedEquals(['if', 'return']),
+    );
+  }
+
+  /// Unqualified `const` constructor calls should record both
+  /// `ElementKind.CONSTRUCTOR` and the `const` keyword in outer expression
+  /// locations (such as variable initializers and default parameter values), as
+  /// well as `CONSTRUCTOR` in the fallback `Expression` table.
+  Future<void> test_instanceCreationExpression_const() async {
+    newFile('$testPackageLibPath/a.dart', '''
+class A {
+  const A();
+  const A.named();
+}
+''');
+    var tables = await _computeTables('''
+import 'a.dart';
+
+void f({A a = const A()}) {
+  var v1 = const A();
+  var v2 = const A.named();
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(elements[CompletionLocation.variableDeclarationInitializer]?.keys, [
+      ElementKind.CONSTRUCTOR,
+    ]);
+    expect(keywords[CompletionLocation.variableDeclarationInitializer]?.keys, [
+      'const',
+    ]);
+    expect(
+      elements[CompletionLocation.defaultFormalParameterDefaultValue]?.keys,
+      [ElementKind.CONSTRUCTOR],
+    );
+    expect(
+      keywords[CompletionLocation.defaultFormalParameterDefaultValue]?.keys,
+      ['const'],
+    );
+    expect(elements[CompletionLocation.expression]?.keys, [
+      ElementKind.CONSTRUCTOR,
+    ]);
+  }
+
+  /// Prefixed `const` constructor calls should record both `ElementKind.PREFIX`
+  /// and the `const` keyword in outer expression locations.
+  Future<void> test_instanceCreationExpression_const_prefixed() async {
+    newFile('$testPackageLibPath/a.dart', '''
+class A {
+  const A();
+}
+''');
+    var tables = await _computeTables('''
+import 'a.dart' as p;
+
+void f() {
+  var v = const p.A();
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(elements[CompletionLocation.variableDeclarationInitializer]?.keys, [
+      ElementKind.PREFIX,
+    ]);
+    expect(keywords[CompletionLocation.variableDeclarationInitializer]?.keys, [
+      'const',
+    ]);
+    expect(elements[CompletionLocation.expression]?.keys, [ElementKind.PREFIX]);
+  }
+
+  /// Property accesses on `const` constructor calls (such as `const A().f`)
+  /// should record both `ElementKind.CONSTRUCTOR` and the `const` keyword in
+  /// outer expression locations.
+  Future<void> test_instanceCreationExpression_const_propertyAccess() async {
+    var tables = await _computeTables('''
+class A {
+  final int f = 0;
+  const A();
+}
+
+void f() {
+  var v = const A().f;
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(elements[CompletionLocation.variableDeclarationInitializer]?.keys, [
+      ElementKind.CONSTRUCTOR,
+    ]);
+    expect(keywords[CompletionLocation.variableDeclarationInitializer]?.keys, [
+      'const',
+    ]);
+    expect(
+      elements[CompletionLocation.expression]?.keys,
+      contains(ElementKind.CONSTRUCTOR),
+    );
+  }
+
+  /// Prefixed constructor calls in `InstanceCreationExpression` should record
+  /// `ElementKind.PREFIX` for both `InstanceCreationExpression_constructorName`
+  /// and outer expressions, plus `const` when prefixed with `const`.
+  Future<void>
+  test_instanceCreationExpression_constructorName_prefixed() async {
+    newFile('$testPackageLibPath/a.dart', '''
+class A {
+  const A();
+}
+''');
+    var tables = await _computeTables('''
+import 'a.dart' as p;
+
+Object f() {
+  var v1 = p.A();
+  var v2 = new p.A();
+  var v3 = const p.A();
+  return (v1, v2, v3);
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(
+      elements[CompletionLocation.instanceCreationExpressionConstructorName]
+          ?.keys,
+      [ElementKind.PREFIX],
+    );
+    expect(
+      keywords[CompletionLocation.instanceCreationExpressionConstructorName],
+      isNull,
+    );
+    // All 3 initializers (`p.A()`, `new p.A()`, `const p.A()`) record
+    // `PREFIX`, and `const p.A()` also records `const`, giving 4 total
+    // observations (1/4 = 0.25 for `const`, 3/4 = 0.75 for `PREFIX`).
+    expect(elements[CompletionLocation.variableDeclarationInitializer], {
+      ElementKind.PREFIX: ProbabilityRange(lower: 0.25, upper: 1.0),
+    });
+    expect(keywords[CompletionLocation.variableDeclarationInitializer], {
+      'const': ProbabilityRange(lower: 0.0, upper: 0.25),
+    });
+  }
+
+  /// Unqualified constructor calls (including `new` and `const`) should record
+  /// `ElementKind.CONSTRUCTOR` for `InstanceCreationExpression_constructorName`
+  /// and outer expressions (plus `const` when prefixed with `const`).
+  Future<void>
+  test_instanceCreationExpression_constructorName_unqualified() async {
+    var tables = await _computeTables('''
+class A {
+  const A();
+  const A.named();
+}
+
+Object f() {
+  var v1 = A();
+  var v2 = A.named();
+  var v3 = new A();
+  var v4 = const A.named();
+  return (v1, v2, v3, v4);
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(
+      elements[CompletionLocation.instanceCreationExpressionConstructorName]
+          ?.keys,
+      [ElementKind.CONSTRUCTOR],
+    );
+    expect(
+      keywords[CompletionLocation.instanceCreationExpressionConstructorName],
+      isNull,
+    );
+    // All 4 initializers (`A()`, `A.named()`, `new A()`, `const A.named()`)
+    // record `CONSTRUCTOR`, and `const A.named()` also records `const`, giving
+    // 5 total observations (1/5 = 0.2 for `const`, 4/5 = 0.8 for `CONSTRUCTOR`).
+    expect(elements[CompletionLocation.variableDeclarationInitializer], {
+      ElementKind.CONSTRUCTOR: ProbabilityRange(lower: 0.2, upper: 1.0),
+    });
+    expect(keywords[CompletionLocation.variableDeclarationInitializer], {
+      'const': ProbabilityRange(lower: 0.0, upper: 0.2),
+    });
+  }
+
+  /// Unqualified `new` constructor calls should record `ElementKind.CONSTRUCTOR`
+  /// in outer expression locations without recording the `new` keyword.
+  Future<void> test_instanceCreationExpression_new() async {
+    newFile('$testPackageLibPath/a.dart', '''
+class A {
+  A();
+  A.named();
+}
+''');
+    var tables = await _computeTables('''
+import 'a.dart';
+
+void f() {
+  var v1 = new A();
+  var v2 = new A.named();
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(elements[CompletionLocation.variableDeclarationInitializer]?.keys, [
+      ElementKind.CONSTRUCTOR,
+    ]);
+    expect(keywords[CompletionLocation.variableDeclarationInitializer], isNull);
+    expect(elements[CompletionLocation.expression]?.keys, [
+      ElementKind.CONSTRUCTOR,
+    ]);
+  }
+
+  /// Prefixed `new` constructor calls should record `ElementKind.PREFIX` in
+  /// outer expression locations without recording the `new` keyword.
+  Future<void> test_instanceCreationExpression_new_prefixed() async {
+    newFile('$testPackageLibPath/a.dart', '''
+class A {
+  A();
+}
+''');
+    var tables = await _computeTables('''
+import 'a.dart' as p;
+
+void f() {
+  var v = new p.A();
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(elements[CompletionLocation.variableDeclarationInitializer]?.keys, [
+      ElementKind.PREFIX,
+    ]);
+    expect(keywords[CompletionLocation.variableDeclarationInitializer], isNull);
+    expect(elements[CompletionLocation.expression]?.keys, [ElementKind.PREFIX]);
+  }
+
   /// `Never` in type positions should not be recorded as `ElementKind.UNKNOWN`
   /// (it is suggested as a `NameSuggestion`), but a `typedef` to `Never` should
   /// still be recorded as `TYPE_ALIAS`.
@@ -355,7 +812,7 @@ extension E on Never {}
       expect(
         elements[location]?.keys,
         isNot(contains(ElementKind.UNKNOWN)),
-        reason: location,
+        reason: location.name,
       );
     }
 
@@ -450,6 +907,251 @@ void f(dynamic d) {
       tables.keywordRelevance[CompletionLocation.patternFieldPattern],
       isNull,
     );
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_castPattern_withoutPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p, Object o) => switch (o) { _ as int => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_castPattern_withPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(Object o) => switch (o) { var x as int => x };
+''', withPatternVariables: true);
+  }
+
+  Future<void> test_switchExpressionCaseExpression_constantPattern() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p) => switch (p) { 0 => p, _ => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_declaredVariablePattern() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(Object o) => switch (o) { var x => x.hashCode };
+''', withPatternVariables: true);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_listPattern_withoutPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p, List<int> list) => switch (list) { [0, ...] => p, _ => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_listPattern_withPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(List<int> list) => switch (list) {
+  [0, var x] => x,
+  [...var rest] => rest.length,
+};
+''', withPatternVariables: true);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_logicalAndPattern_withoutPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p) => switch (p) { > 0 && < 10 => p, _ => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_logicalAndPattern_withPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(Object o) => switch (o) {
+  int _ && var x => x,
+  var x && String _ => x.hashCode,
+  var other => other.hashCode,
+};
+''', withPatternVariables: true);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_logicalOrPattern_withoutPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p) => switch (p) { 0 || -1 => p, _ => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_logicalOrPattern_withPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f((int, int) r) => switch (r) {
+  (var x, 0) || (0, var x) => x,
+  (var x, _) => x,
+};
+''', withPatternVariables: true);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_mapPattern_withoutPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p, Map<String, int> map) => switch (map) { {'a': _} => p, _ => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_mapPattern_withPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(Map<String, int> map) => switch (map) {
+  {'a': var x} => x,
+  var other => other.length,
+};
+''', withPatternVariables: true);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_nullAssertPattern_withoutPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p, int? n) => switch (n) { _! => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_nullAssertPattern_withPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int? n) => switch (n) { var x! => x };
+''', withPatternVariables: true);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_nullCheckPattern_withoutPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p, int? n) => switch (n) { _? => p, _ => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_nullCheckPattern_withPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int? n) => switch (n) { var x? => x, var other => other ?? 0 };
+''', withPatternVariables: true);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_objectPattern_withoutPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+class A {
+  final int f = 0;
+}
+int f(int p, A a) => switch (a) { A(f: 0) => p, _ => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_objectPattern_withPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+class A {
+  final int f = 0;
+  final int g = 0;
+}
+int f(A a) => switch (a) { A(f: 0, g: var x) => x, A(:var f) => f };
+''', withPatternVariables: true);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_parenthesizedPattern_withoutPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p, Object o) => switch (o) { (_) => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_parenthesizedPattern_withPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(Object o) => switch (o) { (var x) => x.hashCode };
+''', withPatternVariables: true);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_recordPattern_withoutPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p, (int, int) r) => switch (r) { (0, _) => p, _ => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void>
+  test_switchExpressionCaseExpression_recordPattern_withPatternVariables() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f((int, int) r) => switch (r) { (0, var x) => x, (var x, _) => x };
+''', withPatternVariables: true);
+  }
+
+  Future<void> test_switchExpressionCaseExpression_relationalPattern() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p) => switch (p) { > 0 => p, _ => p };
+''', withPatternVariables: false);
+  }
+
+  Future<void> test_switchExpressionCaseExpression_wildcardPattern() async {
+    await _assertSwitchExpressionCaseLocation('''
+int f(int p, Object o) => switch (o) { int _ => p, _ => p };
+''', withPatternVariables: false);
+  }
+
+  /// Statements immediately following a `try` with at least one `catch`/`on`
+  /// clause and no `finally` clause should be recorded under
+  /// `TryStatement_catch` (without duplicating into `Block_statement`), while
+  /// statements following a `try` with a `finally` remain in `Block_statement`.
+  Future<void> test_tryStatement_afterCatch() async {
+    var tables = await _computeTables('''
+void foo() {}
+
+void f() {
+  try {} catch (e) {}
+  foo();
+  try {} on int {} catch (e) {} finally {}
+  return;
+}
+''');
+    var elements = tables.elementKindRelevance;
+    var keywords = tables.keywordRelevance;
+
+    expect(elements[CompletionLocation.tryStatementTry], isNull);
+    expect(
+      keywords[CompletionLocation.tryStatementTry]?.keys,
+      unorderedEquals(['catch', 'on']),
+    );
+
+    expect(elements[CompletionLocation.tryStatementCatch]?.keys, [
+      ElementKind.FUNCTION,
+    ]);
+    expect(
+      keywords[CompletionLocation.tryStatementCatch]?.keys,
+      unorderedEquals(['catch', 'finally']),
+    );
+
+    expect(elements[CompletionLocation.blockStatement], isNull);
+    expect(
+      keywords[CompletionLocation.blockStatement]?.keys,
+      unorderedEquals(['try', 'return']),
+    );
+  }
+
+  Future<void> _assertSwitchExpressionCaseLocation(
+    String content, {
+    required bool withPatternVariables,
+  }) async {
+    var tables = await _computeTables(content);
+    var expectedLocation = withPatternVariables
+        ? CompletionLocation.switchExpressionCaseExpressionWithPatternVariables
+        : CompletionLocation.switchExpressionCaseExpression;
+    var otherLocation = withPatternVariables
+        ? CompletionLocation.switchExpressionCaseExpression
+        : CompletionLocation.switchExpressionCaseExpressionWithPatternVariables;
+    var expectedKey = withPatternVariables
+        ? ElementKind.LOCAL_VARIABLE
+        : ElementKind.PARAMETER;
+
+    expect(tables.elementKindRelevance[expectedLocation]?.keys, [expectedKey]);
+    expect(tables.keywordRelevance[expectedLocation], isNull);
+    expect(tables.elementKindRelevance[otherLocation], isNull);
+    expect(tables.keywordRelevance[otherLocation], isNull);
   }
 
   Future<GeneratedRelevanceTables> _computeTables(String content) async {

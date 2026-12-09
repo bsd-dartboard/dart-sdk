@@ -4,6 +4,8 @@
 
 import 'package:analysis_server/src/protocol_server.dart' as protocol;
 import 'package:analysis_server/src/services/completion/dart/feature_computer.dart';
+import 'package:analysis_server/src/services/completion/dart/probability_range.dart';
+import 'package:analysis_server/src/services/completion/dart/relevance_tables.g.dart';
 import 'package:analyzer_plugin/src/utilities/completion/completion_target.dart';
 import 'package:analyzer_testing/src/single_unit.dart';
 import 'package:test/test.dart';
@@ -15,6 +17,7 @@ void main() {
   defineReflectiveSuite(() {
     defineReflectiveTests(ContextTypeTest);
     defineReflectiveTests(ElementKindTest);
+    defineReflectiveTests(KeywordFeatureTest);
   });
 }
 
@@ -1489,6 +1492,26 @@ class C {
       expect(computer.computeElementKind2(element), protocol.ElementKind.FIELD);
     }
   }
+
+  Future<void> test_extensionType() async {
+    await resolveTestCode('''
+extension type ET(int i) {}
+''');
+    var computer = FeatureComputer(
+      testAnalysisResult.typeSystem,
+      testAnalysisResult.typeProvider,
+    );
+
+    var element = findElement.extensionType('ET');
+    expect(
+      computer.computeElementKind(element),
+      protocol.ElementKind.EXTENSION_TYPE,
+    );
+    expect(
+      computer.computeElementKind2(element),
+      protocol.ElementKind.EXTENSION_TYPE,
+    );
+  }
 }
 
 abstract class FeatureComputerTest extends SingleUnitTest {
@@ -1503,5 +1526,57 @@ abstract class FeatureComputerTest extends SingleUnitTest {
     await resolveTestCode(content);
     cursorIndex = parsedTestCode.position.offset;
     completionTarget = CompletionTarget.forOffset(testUnit, cursorIndex);
+  }
+}
+
+@reflectiveTest
+class KeywordFeatureTest extends FeatureComputerTest {
+  @override
+  Future<void> tearDown() async {
+    keywordRelevance = defaultKeywordRelevance;
+    await super.tearDown();
+  }
+
+  Future<void> test_multiWordKeyword() async {
+    keywordRelevance = {
+      .compilationUnitStart: {
+        'part of': const ProbabilityRange(lower: 0.0, upper: 0.2),
+      },
+      .compilationUnitDirective: {
+        'part': const ProbabilityRange(lower: 0.2, upper: 0.6),
+        'part of': const ProbabilityRange(lower: 0.0, upper: 0.2),
+      },
+    };
+    await resolveTestCode('');
+    var computer = FeatureComputer(
+      testAnalysisResult.typeSystem,
+      testAnalysisResult.typeProvider,
+    );
+    var keywordFeature = computer.keywordFeature;
+
+    expect(keywordFeature("part '^';", .compilationUnitStart), 0.0);
+    expect(keywordFeature("part of '^';", .compilationUnitStart), 0.2);
+    expect(keywordFeature("part '^';", .compilationUnitDirective), 0.6);
+    expect(keywordFeature("part of '^';", .compilationUnitDirective), 0.2);
+  }
+
+  Future<void> test_multiWordKeyword_fallbackToFirstWord() async {
+    keywordRelevance = {
+      .compilationUnitDirective: {
+        'part': const ProbabilityRange(lower: 0.1, upper: 0.5),
+        'async': const ProbabilityRange(lower: 0.2, upper: 0.7),
+        'deferred': const ProbabilityRange(lower: 0.0, upper: 0.3),
+      },
+    };
+    await resolveTestCode('');
+    var computer = FeatureComputer(
+      testAnalysisResult.typeSystem,
+      testAnalysisResult.typeProvider,
+    );
+    var keywordFeature = computer.keywordFeature;
+
+    expect(keywordFeature("part of '^';", .compilationUnitDirective), 0.5);
+    expect(keywordFeature('async*', .compilationUnitDirective), 0.7);
+    expect(keywordFeature('deferred as', .compilationUnitDirective), 0.3);
   }
 }

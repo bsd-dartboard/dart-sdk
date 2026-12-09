@@ -83,6 +83,10 @@ abstract class AbstractLspAnalysisServerTest
   /// yet been responded to.
   final Set<RequestMessage> _pendingReverseRequests = {};
 
+  /// The analytics the server reports to, which discards every event unless a
+  /// test overrides it.
+  late final Analytics analytics = NoOpAnalytics();
+
   @override
   AnalyticsManager get analyticsManager => server.analyticsManager;
 
@@ -163,11 +167,13 @@ abstract class AbstractLspAnalysisServerTest
     return pluginIsolate;
   }
 
-  void expectContextBuilds() => expect(
-    server.contextBuilds - _previousContextBuilds,
-    greaterThan(0),
-    reason: 'Contexts should have been rebuilt',
-  );
+  void expectContextBuilds({int? count}) {
+    expect(
+      server.contextBuilds - _previousContextBuilds,
+      count != null ? equals(count) : greaterThan(0),
+      reason: 'Contexts should have been rebuilt',
+    );
+  }
 
   void expectNoContextBuilds() => expect(
     server.contextBuilds - _previousContextBuilds,
@@ -322,7 +328,7 @@ abstract class AbstractLspAnalysisServerTest
       resourceProvider,
       serverOptions,
       DartSdkManager(sdkRoot.path),
-      AnalyticsManager(NoOpAnalytics()),
+      AnalyticsManager(analytics),
       CrashReportingAttachmentsBuilder.empty,
       sessionListener,
       httpClient: httpClient,

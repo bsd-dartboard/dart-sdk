@@ -13,6 +13,12 @@ class DirectiveContext {
 
   DirectiveState state = DirectiveState.Unknown;
 
+  /// Whether the file starts with `part of`.
+  ///
+  /// Unlike [state], which is [DirectiveState.PartOf] only until the next
+  /// directive or declaration, this stays `true` to the end of the file.
+  bool _isPart = false;
+
   /// The script tag of the file, until it is reported.
   Token? _scriptTag;
 
@@ -29,9 +35,12 @@ class DirectiveContext {
   }
 
   void checkDeclaration() {
-    if (state != DirectiveState.PartOf) {
-      state = DirectiveState.Declarations;
+    // Without enhanced parts, any directive after `part of` is an error,
+    // whether or not declarations are between them.
+    if (state == DirectiveState.PartOf && !isEnhancedPartsFeatureEnabled) {
+      return;
     }
+    state = DirectiveState.Declarations;
   }
 
   void checkExport(Parser parser, Token token) {
@@ -78,10 +87,10 @@ class DirectiveContext {
       return;
     }
     // Recovery
-    if (state == DirectiveState.Library) {
+    if (_isPart) {
+      parser.reportRecoverableError(token, diag.partWithLibraryDirective);
+    } else if (state == DirectiveState.Library) {
       parser.reportRecoverableError(token, diag.multipleLibraryDirectives);
-    } else if (state == DirectiveState.PartOf) {
-      parser.reportRecoverableError(token, diag.nonPartOfDirectiveInPart);
     } else {
       parser.reportRecoverableError(token, diag.libraryDirectiveNotFirst);
     }
@@ -96,7 +105,7 @@ class DirectiveContext {
         state = DirectiveState.Part;
       case DirectiveState.PartOf:
         if (isEnhancedPartsFeatureEnabled) {
-          state = DirectiveState.ImportAndExport;
+          state = DirectiveState.Part;
         } else {
           parser.reportRecoverableError(token, diag.nonPartOfDirectiveInPart);
         }
@@ -113,12 +122,19 @@ class DirectiveContext {
 
     if (state == DirectiveState.Unknown) {
       state = DirectiveState.PartOf;
+      _isPart = true;
       return;
     }
     // Recovery
-    if (state == DirectiveState.PartOf) {
+    if (_isPart) {
       parser.reportRecoverableError(token, diag.partOfTwice);
+    } else if (state == DirectiveState.Declarations) {
+      parser.reportRecoverableError(token, diag.directiveAfterDeclaration);
+    } else if (isEnhancedPartsFeatureEnabled) {
+      parser.reportRecoverableError(token, diag.partOfDirectiveNotFirst);
     } else {
+      // Without enhanced parts, moving the part-of directive first is not
+      // enough, because a part can't have any other directives.
       parser.reportRecoverableError(token, diag.nonPartOfDirectiveInPart);
     }
   }

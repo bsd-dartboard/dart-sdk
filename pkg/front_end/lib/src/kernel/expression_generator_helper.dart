@@ -238,6 +238,19 @@ abstract class ExpressionGeneratorHelper {
   /// This is needed for type promotion.
   void registerVariableAssignment(InternalVariable variable);
 
+  /// Reserves a position in the order of writes, for an assignment whose
+  /// write won't be registered (via [registerVariableAssignment]) until after
+  /// subexpressions that execute later have been visited.
+  ///
+  /// The result should be passed to [withReservedWriteCount] when building
+  /// the assignment.
+  int reserveWriteCount();
+
+  /// Calls [callback], causing any calls to [registerVariableAssignment] made
+  /// during it to record the write at the position [writeCount], which was
+  /// previously returned by [reserveWriteCount].
+  T withReservedWriteCount<T>(int writeCount, T Function() callback);
+
   TypeEnvironment get typeEnvironment;
 
   /// If explicit instantiations are supported in this library, create an
@@ -273,6 +286,17 @@ abstract class ExpressionGeneratorHelper {
   /// Registers a read of the internal variable representing `this`.
   // TODO(johnniwinther): This should return the [InternalThisExpression].
   void readInternalThisVariable();
+
+  InternalExpression buildConstructorInvocation(
+    Member target,
+    TypeArguments? typeArguments,
+    ActualArguments arguments, {
+    Constness constness = Constness.implicit,
+    required TypeAliasBuilder? typeAliasBuilder,
+    required int fileOffset,
+    required int charLength,
+    required bool hasInferredTypeArguments,
+  });
 }
 
 /// Checks that a generic [typedef] for a generic type declaration.

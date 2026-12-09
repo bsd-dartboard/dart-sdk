@@ -94,7 +94,7 @@ ForElement
       metadata
         Annotation
           atSign: @
-          expression: ConstructorInvocation
+          expression: TypeQualifiedConstructorInvocation
             constructorReference: ConstructorReference2
               typeReference: ConstructorTypeReference
                 name: A
@@ -224,7 +224,7 @@ ForElement
       metadata
         Annotation
           atSign: @
-          expression: ConstructorInvocation
+          expression: TypeQualifiedConstructorInvocation
             constructorReference: ConstructorReference2
               typeReference: ConstructorTypeReference
                 name: A
@@ -317,7 +317,7 @@ ForElement
       metadata
         Annotation
           atSign: @
-          expression: ConstructorInvocation
+          expression: TypeQualifiedConstructorInvocation
             constructorReference: ConstructorReference2
               typeReference: ConstructorTypeReference
                 name: A
@@ -416,6 +416,24 @@ ForElement
   body2: IntegerLiteral
     literal: 0
     staticType: int
+''');
+  }
+
+  test_sync_metadata_write_closureBeforeLoop() async {
+    // The pre-pass must visit the metadata of the loop variable before the
+    // iterable, as `ForResolver` resolves it.
+    await resolveTestCodeWithDiagnostics(r'''
+class C {
+  const C(Object? o);
+}
+
+void f() {
+  int? x = 0;
+  () => x;
+  [for (@C(x = null) var y in <int>[]) y];
+//         ^^^^^^^^
+// [diag.constWithNonConstantArgument] Arguments of a constant creation must be constant expressions.
+}
 ''');
   }
 }
@@ -1125,7 +1143,7 @@ ForElement
     metadata
       Annotation
         atSign: @
-        expression: ConstructorInvocation
+        expression: TypeQualifiedConstructorInvocation
           constructorReference: ConstructorReference2
             typeReference: ConstructorTypeReference
               name: A
@@ -1225,7 +1243,7 @@ ForElement
     metadata
       Annotation
         atSign: @
-        expression: ConstructorInvocation
+        expression: TypeQualifiedConstructorInvocation
           constructorReference: ConstructorReference2
             typeReference: ConstructorTypeReference
               name: A
@@ -1397,6 +1415,24 @@ ForElement
     token: a
     element: a@51
     staticType: int
+''');
+  }
+
+  test_sync_metadata_write_closureBeforeLoop() async {
+    // The pre-pass must visit the metadata of the pattern before the
+    // iterable, as `ForResolver` resolves it.
+    await resolveTestCodeWithDiagnostics(r'''
+class C {
+  const C(Object? o);
+}
+
+void f() {
+  int? x = 0;
+  () => x;
+  [for (@C(x = null) var (y) in <int>[]) y];
+//         ^^^^^^^^
+// [diag.constWithNonConstantArgument] Arguments of a constant creation must be constant expressions.
+}
 ''');
   }
 
@@ -2207,7 +2243,7 @@ ForElement
     metadata
       Annotation
         atSign: @
-        expression: ConstructorInvocation
+        expression: TypeQualifiedConstructorInvocation
           constructorReference: ConstructorReference2
             typeReference: ConstructorTypeReference
               name: A

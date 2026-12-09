@@ -81,6 +81,7 @@ class ModuleSnapshot : public AllStatic {
     kPrivateNames,
     kQualifiedPrivateNames,
     kScripts,
+    kLineStarts,
     kClassRefs,
     kClasses,
     kFieldRefs,
@@ -256,6 +257,12 @@ class Deserializer : public ThreadStackResource {
   DeserializationCluster* ReadCluster();
   bool ReadRoots();
 
+  void set_classes_range(intptr_t start_index, intptr_t stop_index) {
+    ASSERT(classes_start_index_ == 0 && classes_stop_index_ == 0);
+    classes_start_index_ = start_index;
+    classes_stop_index_ = stop_index;
+  }
+
   uword instructions() const {
     return reinterpret_cast<uword>(instructions_buffer_);
   }
@@ -315,6 +322,8 @@ class Deserializer : public ThreadStackResource {
   Array& refs_array_;
   ArrayPtr refs_;
   intptr_t next_ref_index_ = kFirstReference;
+  intptr_t classes_start_index_ = 0;
+  intptr_t classes_stop_index_ = 0;
   DeserializationCluster** clusters_ = nullptr;
 };
 
@@ -493,10 +502,60 @@ class ScriptDeserializationCluster : public DeserializationCluster {
       script->untag()->debug_positions_ = static_cast<ArrayPtr>(d.null());
       script->untag()->kernel_program_info_ =
           static_cast<KernelProgramInfoPtr>(d.null());
-      script->untag()->source_ = static_cast<StringPtr>(d.null());
+      script->untag()->source_ = d.null();
       script->untag()->load_timestamp_ = 0;
       script->untag()->kernel_script_index_ = -1;
       script->untag()->flags_and_max_position_ = 0;
+    }
+  }
+};
+
+class LineStartsDeserializationCluster : public DeserializationCluster {
+ public:
+  LineStartsDeserializationCluster() : DeserializationCluster("LineStarts") {}
+  ~LineStartsDeserializationCluster() {}
+
+  void ReadAlloc(Deserializer* d) override {
+    start_index_ = d->next_index();
+    const intptr_t count = d->ReadUnsigned();
+    for (intptr_t i = 0; i < count; i++) {
+      const intptr_t length_in_bytes = d->ReadUnsigned();
+      d->AssignRef(d->Allocate(TypedData::InstanceSize(length_in_bytes)));
+    }
+    stop_index_ = d->next_index();
+  }
+
+  void ReadFill(Deserializer* d_) override {
+    Deserializer::Local d(d_);
+
+    for (intptr_t id = start_index_, n = stop_index_; id < n; id++) {
+      TypedDataPtr data = static_cast<TypedDataPtr>(d.Ref(id));
+      const intptr_t encoded_length = d.ReadUnsigned();
+      const intptr_t length = encoded_length >> 1;
+      const intptr_t cid = (encoded_length & 0x1) == 0
+                               ? kTypedDataUint16ArrayCid
+                               : kTypedDataUint32ArrayCid;
+      const intptr_t element_size = TypedData::ElementSizeInBytes(cid);
+      const intptr_t length_in_bytes = length * element_size;
+      Deserializer::InitializeHeader(data, cid,
+                                     TypedData::InstanceSize(length_in_bytes));
+      data->untag()->length_ = Smi::New(length);
+      data->untag()->RecomputeDataField();
+      intptr_t value = 0;
+      if (cid == kTypedDataUint16ArrayCid) {
+        uint16_t* elements = reinterpret_cast<uint16_t*>(data->untag()->data());
+        for (intptr_t j = 0; j < length; ++j) {
+          value += d.ReadUnsigned();
+          ASSERT(value <= kMaxUint16);
+          elements[j] = static_cast<uint16_t>(value);
+        }
+      } else {
+        uint32_t* elements = reinterpret_cast<uint32_t*>(data->untag()->data());
+        for (intptr_t j = 0; j < length; ++j) {
+          value += d.ReadUnsigned();
+          elements[j] = static_cast<uint32_t>(value);
+        }
+      }
     }
   }
 };
@@ -634,6 +693,7 @@ class ClassDeserializationCluster : public DeserializationCluster {
     auto& function = Function::Handle(d->zone());
     auto& field = Field::Handle(d->zone());
     auto& name = String::Handle(d->zone());
+    d->set_classes_range(start_index_, stop_index_);
     for (intptr_t id = start_index_, n = stop_index_; id < n; id++) {
       cls ^= refs.At(id);
       array = cls.functions();
@@ -2277,6 +2337,8 @@ DeserializationCluster* Deserializer::ReadCluster() {
       return new (Z) QualifiedPrivateNameDeserializationCluster(Z);
     case ModuleSnapshot::kScripts:
       return new (Z) ScriptDeserializationCluster();
+    case ModuleSnapshot::kLineStarts:
+      return new (Z) LineStartsDeserializationCluster();
     case ModuleSnapshot::kClassRefs:
       return new (Z) ClassRefDeserializationCluster(Z);
     case ModuleSnapshot::kClasses:
@@ -2497,6 +2559,14 @@ void Deserializer::Deserialize() {
   bool is_platform = ReadRoots();
   if (is_platform) {
     heap_->old_space()->EvaluateAfterLoading();
+    ClassFinalizer::EnsureAllClassSuperTablesUpdated(thread());
+  } else {
+    Class& cls = Class::Handle(zone_);
+    for (intptr_t i = classes_start_index_; i < classes_stop_index_; i++) {
+      HANDLESCOPE(thread());
+      cls ^= refs_array_.At(i);
+      ClassFinalizer::EnsureClassSuperTablesUpdated(thread(), cls);
+    }
   }
 
   if (isolate_group->snapshot_is_dontneed_safe()) {

@@ -40,16 +40,16 @@ replacement
 suggestions
   v03
     kind: localVariable
-    relevance: 575
+    relevance: 574
   v04
     kind: localVariable
     relevance: 569
   v02
     kind: localVariable
-    relevance: 564
+    relevance: 563
   v01
     kind: parameter
-    relevance: 546
+    relevance: 545
 ''');
   }
 
@@ -66,10 +66,10 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 594
+    relevance: 601
   v01
     kind: parameter
-    relevance: 579
+    relevance: 574
 ''');
   }
 
@@ -86,13 +86,13 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 594
+    relevance: 601
   v03
     kind: localVariable
-    relevance: 588
+    relevance: 594
   v01
     kind: parameter
-    relevance: 574
+    relevance: 569
 ''');
   }
 
@@ -116,10 +116,10 @@ replacement
 suggestions
   v02
     kind: parameter
-    relevance: 562
+    relevance: 561
   v01
     kind: class
-    relevance: 522
+    relevance: 509
   v01
     kind: constructorInvocation
     relevance: 500
@@ -146,10 +146,10 @@ replacement
 suggestions
   v02
     kind: parameter
-    relevance: 562
+    relevance: 561
   v01
     kind: functionInvocation
-    relevance: 513
+    relevance: 506
 ''');
   }
 
@@ -169,10 +169,10 @@ replacement
 suggestions
   v02
     kind: parameter
-    relevance: 562
+    relevance: 561
   v01
     kind: functionInvocation
-    relevance: 513
+    relevance: 506
 ''');
   }
 
@@ -192,10 +192,10 @@ replacement
 suggestions
   v01
     kind: parameter
-    relevance: 562
+    relevance: 561
   v02
     kind: parameter
-    relevance: 556
+    relevance: 555
 ''');
   }
 
@@ -213,10 +213,10 @@ replacement
 suggestions
   v01
     kind: parameter
-    relevance: 562
+    relevance: 561
   v02
     kind: parameter
-    relevance: 556
+    relevance: 555
 ''');
   }
 
@@ -237,16 +237,16 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 564
+    relevance: 563
   v03
     kind: parameter
-    relevance: 562
+    relevance: 561
   v04
     kind: parameter
-    relevance: 556
+    relevance: 555
   v01
     kind: parameter
-    relevance: 546
+    relevance: 545
 ''');
   }
 
@@ -266,10 +266,10 @@ replacement
 suggestions
   v01
     kind: parameter
-    relevance: 562
+    relevance: 561
   v02
     kind: parameter
-    relevance: 556
+    relevance: 555
 ''');
   }
 
@@ -288,10 +288,10 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 575
+    relevance: 574
   v01
     kind: parameter
-    relevance: 556
+    relevance: 555
 ''');
   }
 
@@ -310,13 +310,13 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 575
+    relevance: 574
   v03
     kind: localVariable
     relevance: 569
   v01
     kind: parameter
-    relevance: 551
+    relevance: 550
 ''');
   }
 
@@ -335,13 +335,13 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 575
+    relevance: 574
   v03
     kind: localVariable
     relevance: 569
   v01
     kind: parameter
-    relevance: 551
+    relevance: 550
 ''');
   }
 
@@ -360,10 +360,63 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 575
+    relevance: 574
   v01
     kind: parameter
+    relevance: 555
+''');
+  }
+
+  Future<void> test_localFunction_higherThan_topLevelFunction() async {
+    await computeSuggestions('''
+void f01() {}
+
+void outer() {
+  void f02() {}
+  f0^
+}
+''');
+
+    // `f02`, as a local function, is closer to the completion location than
+    // the top-level function `f01`.
+    assertResponse(r'''
+replacement
+  left: 2
+suggestions
+  f02
+    kind: functionInvocation
+    relevance: 562
+  f01
+    kind: functionInvocation
+    relevance: 506
+''');
+  }
+
+  Future<void> test_localFunctions_distance() async {
+    await computeSuggestions('''
+void outer() {
+  void f00() {}
+  void f01() {}
+  void f02() {}
+  f0^
+}
+''');
+
+    // Local functions are ordered by distance from the completion location,
+    // with the closest first.
+    assertResponse(r'''
+replacement
+  left: 2
+suggestions
+  f02
+    kind: functionInvocation
+    relevance: 562
+  f01
+    kind: functionInvocation
     relevance: 556
+  f00
+    kind: functionInvocation
+    relevance: 551
 ''');
   }
 
@@ -383,10 +436,10 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 575
+    relevance: 574
   v01
     kind: parameter
-    relevance: 556
+    relevance: 555
 ''');
   }
 
@@ -412,10 +465,10 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 575
+    relevance: 574
   v01
     kind: class
-    relevance: 522
+    relevance: 509
   v01
     kind: constructorInvocation
     relevance: 500
@@ -444,10 +497,10 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 575
+    relevance: 574
   v01
     kind: functionInvocation
-    relevance: 513
+    relevance: 506
 ''');
   }
 
@@ -470,13 +523,13 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 593
+    relevance: 601
   v01
     kind: localVariable
-    relevance: 587
+    relevance: 595
   v00
     kind: localVariable
-    relevance: 582
+    relevance: 589
 ''');
   }
 
@@ -496,10 +549,10 @@ replacement
 suggestions
   v02
     kind: localVariable
-    relevance: 576
+    relevance: 586
   v01
     kind: parameter
-    relevance: 551
+    relevance: 555
 ''');
   }
 }

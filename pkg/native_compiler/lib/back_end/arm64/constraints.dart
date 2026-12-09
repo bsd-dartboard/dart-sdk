@@ -12,6 +12,7 @@ import 'package:native_compiler/back_end/constraints.dart';
 import 'package:native_compiler/back_end/locations.dart';
 import 'package:native_compiler/back_end/safepoint.dart';
 import 'package:native_compiler/back_end/stack_frame.dart';
+import 'package:native_compiler/runtime/type_utils.dart';
 
 /// Defines arm64 register allocation contraints for
 /// inputs/outputs/temporaries of the IR instructions.
@@ -21,7 +22,7 @@ final class Arm64Constraints extends Constraints {
 
   final StackFrame stackFrame;
 
-  late final allRegisters = <Constraint>[
+  late final allRegisters = <PhysicalRegister>[
     ...getAllocatableRegisters(),
     ...getAllocatableFPRegisters(),
   ];
@@ -51,12 +52,12 @@ final class Arm64Constraints extends Constraints {
   @override
   List<FPRegister> getAllocatableFPRegisters() => allocatableFPRegisters;
 
-  List<Constraint> volatileRegistersExcept(PhysicalRegister reg) => [
+  List<PhysicalRegister> volatileRegistersExcept(PhysicalRegister reg) => [
     for (final r in volatileRegisters)
       if (r != reg) r,
   ];
 
-  List<Constraint> allRegistersExcept(
+  List<PhysicalRegister> allRegistersExcept(
     Constraint? result,
     List<Constraint?> inputs,
   ) => [
@@ -76,10 +77,11 @@ final class Arm64Constraints extends Constraints {
         instr.inputCount,
         (int i) => anyLocationOrImmediate(instr.inputDefAt(i)),
       ),
+      const [],
+      Safepoint(),
       (resultReg == returnFPReg)
           ? volatileRegistersExceptFPReturnReg
           : volatileRegistersExceptReturnReg,
-      Safepoint(),
     );
   }
 
@@ -398,6 +400,16 @@ final class Arm64Constraints extends Constraints {
       InstructionConstraints(anyCpuRegister, [anyCpuRegister], [], Safepoint());
 
   @override
+  InstructionConstraints? visitInterruptCheck(InterruptCheck instr) =>
+      InstructionConstraints(
+        null,
+        [],
+        // TODO: save live registers on slow path instead of clobbering them.
+        allRegisters,
+        Safepoint(),
+      );
+
+  @override
   InstructionConstraints? visitIndexCheck(IndexCheck instr) =>
       InstructionConstraints(
         anyCpuRegister,
@@ -421,16 +433,7 @@ final class Arm64Constraints extends Constraints {
   @override
   InstructionConstraints? visitTypeCast(TypeCast instr) {
     final callsTypeTestingStub =
-        instr.isChecked &&
-        switch (instr.testedType) {
-          ObjectType() ||
-          NullType() ||
-          IntType() ||
-          DoubleType() ||
-          BoolType() ||
-          StringType() => false,
-          _ => true,
-        };
+        instr.isChecked && getSpecializedTypeCheck(instr.testedType) == null;
     if (callsTypeTestingStub) {
       final inputs = [
         TypeTestingStub.instanceReg,
@@ -464,15 +467,8 @@ final class Arm64Constraints extends Constraints {
 
   @override
   InstructionConstraints? visitTypeTest(TypeTest instr) {
-    final callsSubtypeTestCacheStub = switch (instr.testedType) {
-      ObjectType() ||
-      NullType() ||
-      IntType() ||
-      DoubleType() ||
-      BoolType() ||
-      StringType() => false,
-      _ => true,
-    };
+    final callsSubtypeTestCacheStub =
+        getSpecializedTypeCheck(instr.testedType) == null;
     if (callsSubtypeTestCacheStub) {
       final inputs = [
         SubtypeTestCacheStub.instanceReg,
@@ -809,12 +805,13 @@ final class Arm64Constraints extends Constraints {
     return InstructionConstraints(
       result,
       inputs,
-      // Native code can clobber any register which is not callee-saved.
-      // TODO: add callee-save registers
-      allRegistersExcept(result, inputs),
+      const [],
       // GC can happen while native code is running
       // (thread is in a safepoint during non-leaf FFI calls).
       instr.isLeaf ? null : Safepoint(),
+      // Native code can clobber any register which is not callee-saved.
+      // TODO: add callee-save registers
+      allRegistersExcept(result, const []),
     );
   }
 

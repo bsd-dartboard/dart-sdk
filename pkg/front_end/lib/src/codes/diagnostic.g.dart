@@ -4975,18 +4975,41 @@ Message _withArgumentsForInLoopTypeNotIterable({
 }
 
 // DO NOT EDIT. THIS FILE IS GENERATED. SEE TOP OF FILE.
+const Template<
+  Message Function({
+    required DartType actualType,
+    required DartType expectedType,
+  })
+>
+forInLoopTypeNotIterableNullability = const Template(
+  "ForInLoopTypeNotIterableNullability",
+  withArguments: _withArgumentsForInLoopTypeNotIterableNullability,
+);
+
+// DO NOT EDIT. THIS FILE IS GENERATED. SEE TOP OF FILE.
+Message _withArgumentsForInLoopTypeNotIterableNullability({
+  required DartType actualType,
+  required DartType expectedType,
+}) {
+  TypeLabeler labeler = new TypeLabeler();
+  var actualType_0 = labeler.labelType(actualType);
+  var expectedType_0 = labeler.labelType(expectedType);
+  return new Message(
+    forInLoopTypeNotIterableNullability,
+    problemMessage:
+        """The type '${actualType_0}' used in the 'for' loop must implement '${expectedType_0}', but it can be 'null'.""" +
+        labeler.originMessages,
+    correctionMessage: """Try checking that the value isn't 'null' before using it in the 'for' loop.""",
+    arguments: {'actualType': actualType, 'expectedType': expectedType},
+  );
+}
+
+// DO NOT EDIT. THIS FILE IS GENERATED. SEE TOP OF FILE.
 const MessageCode forInLoopWithConstVariable = const MessageCode(
   "ForInLoopWithConstVariable",
   problemMessage: """A for-in loop-variable can't be 'const'.""",
   correctionMessage: """Try removing the 'const' modifier.""",
 );
-
-// DO NOT EDIT. THIS FILE IS GENERATED. SEE TOP OF FILE.
-const MessageCode futureTypeMustBeSubtypeOfJSAnyForConversionToJSPromise =
-    const MessageCode(
-      "FutureTypeMustBeSubtypeOfJSAnyForConversionToJSPromise",
-      problemMessage: """Calling 'toJS' on a function returning 'Future<T>' requires 'T' to be a subtype of 'JSAny?' or 'void'.""",
-    );
 
 // DO NOT EDIT. THIS FILE IS GENERATED. SEE TOP OF FILE.
 const Template<
@@ -7795,35 +7818,6 @@ Message _withArgumentsJsInteropFunctionToJSRequiresStaticType({
 }
 
 // DO NOT EDIT. THIS FILE IS GENERATED. SEE TOP OF FILE.
-const Template<
-  Message Function({required String conversion, required DartType type})
->
-jsInteropFunctionToJSReturnFutureOptionalParameters = const Template(
-  "JsInteropFunctionToJSReturnFutureOptionalParameters",
-  withArguments:
-      _withArgumentsJsInteropFunctionToJSReturnFutureOptionalParameters,
-);
-
-// DO NOT EDIT. THIS FILE IS GENERATED. SEE TOP OF FILE.
-Message _withArgumentsJsInteropFunctionToJSReturnFutureOptionalParameters({
-  required String conversion,
-  required DartType type,
-}) {
-  var conversion_0 = conversions.validateString(conversion);
-  TypeLabeler labeler = new TypeLabeler();
-  var type_0 = labeler.labelType(type);
-  return new Message(
-    jsInteropFunctionToJSReturnFutureOptionalParameters,
-    problemMessage:
-        """Functions converted via '${conversion_0}' that return '${type_0}' cannot declare optional parameters.""" +
-        labeler.originMessages,
-    correctionMessage:
-        """Remove the declared optional parameters from the function.""",
-    arguments: {'conversion': conversion, 'type': type},
-  );
-}
-
-// DO NOT EDIT. THIS FILE IS GENERATED. SEE TOP OF FILE.
 const Template<Message Function({required String conversion})>
 jsInteropFunctionToJSTypeParameters = const Template(
   "JsInteropFunctionToJSTypeParameters",
@@ -7870,7 +7864,7 @@ Message _withArgumentsJsInteropFunctionToJSTypeViolation({
     jsInteropFunctionToJSTypeViolation,
     problemMessage:
         """Function converted via '${conversion_0}' contains invalid types in its function signature: '${typeWithDiasllowedPartsHighlighted_0}'.""",
-    correctionMessage: """Use one of these valid types instead: JS types from 'dart:js_interop', ExternalDartReference, void, bool, num, double, int, String, extension types that erase to one of these types, '@staticInterop' types, 'dart:html' types when compiling to JS, or a type parameter that is a subtype of a valid non-primitive type. If the return type is a Future, then the result type must be a subtype of 'JSAny?' or 'void'.""",
+    correctionMessage: """Use one of these valid types instead: JS types from 'dart:js_interop', ExternalDartReference, void, bool, num, double, int, String, extension types that erase to one of these types, '@staticInterop' types, 'dart:html' types when compiling to JS, or a type parameter that is a subtype of a valid non-primitive type.""",
     arguments: {
       'conversion': conversion,
       'typeWithDiasllowedPartsHighlighted': typeWithDiasllowedPartsHighlighted,
@@ -10878,13 +10872,6 @@ const MessageCode partTwiceContext = const MessageCode(
   "PartTwiceContext",
   severity: CfeSeverity.context,
   problemMessage: """Used as a part in this library.""",
-);
-
-// DO NOT EDIT. THIS FILE IS GENERATED. SEE TOP OF FILE.
-const MessageCode partWithLibraryDirective = const MessageCode(
-  "PartWithLibraryDirective",
-  problemMessage: """A part cannot have a library directive.""",
-  correctionMessage: """Try removing the library directive.""",
 );
 
 // DO NOT EDIT. THIS FILE IS GENERATED. SEE TOP OF FILE.

@@ -536,6 +536,7 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
         libraries: currentKernelTarget.loader.libraries,
         changedStructureNotifier: currentKernelTarget.changedStructureNotifier,
       );
+      currentKernelTarget.loader.target.releaseAncillaryResources();
     }
 
     _benchmarker
@@ -1423,6 +1424,7 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
           experimentalFeatures: experimentalFeatures,
         );
         if (before == null) {
+          // Coverage-ignore-block(suite): Not run.
           recorderForTesting?.recordAdvancedInvalidationResult(
             AdvancedInvalidationResult.noPreviousOutline,
           );

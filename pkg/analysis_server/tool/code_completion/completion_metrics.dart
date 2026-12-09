@@ -13,8 +13,10 @@ import 'dart:math' as math;
 import 'package:_fe_analyzer_shared/src/base/syntactic_entity.dart';
 import 'package:analysis_server/src/protocol_server.dart' as protocol;
 import 'package:analysis_server/src/services/completion/dart/candidate_suggestion.dart';
+import 'package:analysis_server/src/services/completion/dart/completion_location.dart';
 import 'package:analysis_server/src/services/completion/dart/completion_manager.dart';
 import 'package:analysis_server/src/services/completion/dart/feature_computer.dart';
+import 'package:analysis_server/src/services/completion/dart/precise_relevance.dart';
 import 'package:analysis_server/src/services/completion/dart/probability_range.dart';
 import 'package:analysis_server/src/services/completion/dart/relevance_tables.g.dart';
 import 'package:analysis_server/src/services/completion/dart/suggestion_builder.dart';
@@ -42,7 +44,6 @@ import 'package:analyzer/dart/element/element.dart'
 import 'package:analyzer/file_system/file_system.dart';
 import 'package:analyzer/file_system/physical_file_system.dart';
 import 'package:analyzer/src/util/performance/operation_performance.dart';
-import 'package:analyzer_plugin/src/utilities/completion/optype.dart';
 import 'package:args/args.dart';
 import 'package:collection/collection.dart';
 
@@ -97,13 +98,17 @@ Future<void> main(List<String> args) async {
     var computer = CompletionQualityMetricsComputer('', options);
     for (var child in dir.getChildren()) {
       if (child is File) {
-        var metricsList =
-            (json.decode(child.readAsStringSync()) as List<dynamic>)
-                .map(
-                  (map) =>
-                      CompletionMetrics.fromJson(map as Map<String, dynamic>),
-                )
-                .toList();
+        var decoded =
+            json.decode(child.readAsStringSync()) as Map<String, dynamic>;
+        rankComparison.addData(
+          Counter('')
+            ..fromJson(decoded['rankComparison'] as Map<String, dynamic>),
+        );
+        var metricsList = (decoded['metrics'] as List<dynamic>)
+            .map(
+              (map) => CompletionMetrics.fromJson(map as Map<String, dynamic>),
+            )
+            .toList();
         if (targetMetrics.isEmpty) {
           targetMetrics.addAll(metricsList);
         } else if (targetMetrics.length != metricsList.length) {
@@ -133,9 +138,12 @@ Future<void> main(List<String> args) async {
 
   if (result.wasParsed('mapFile')) {
     var mapFile = provider.getFile(result['mapFile'] as String);
-    var map = computer.targetMetrics
-        .map((metrics) => metrics.toJson())
-        .toList();
+    var map = {
+      'rankComparison': rankComparison.toJson(),
+      'metrics': computer.targetMetrics
+          .map((metrics) => metrics.toJson())
+          .toList(),
+    };
     mapFile.writeAsStringSync(json.encode(map));
   } else {
     computer.printResults();
@@ -395,11 +403,11 @@ class CompletionMetrics {
   final Set<String> missingCompletionLocations = {};
 
   /// The completion locations for which no relevance table was available.
-  final Set<String> missingCompletionLocationTables = {};
+  final Set<CompletionLocation> missingCompletionLocationTables = {};
 
   /// The element kinds missing from the relevance table for each completion
   /// location.
-  final Map<String, Set<protocol.ElementKind>>
+  final Map<CompletionLocation, Set<protocol.ElementKind>>
   missingCompletionLocationTableEntries = {};
 
   /// A map, keyed by completion location of the missed completions at those
@@ -439,7 +447,7 @@ class CompletionMetrics {
       map['meanCompletionMS'] as Map<String, dynamic>,
     );
     metrics.percentileCompletionMS.fromJson(
-      map['percentileMS'] as Map<String, dynamic>,
+      map['percentileCompletionMS'] as Map<String, dynamic>,
     );
     metrics.distributionCompletionMS.fromJson(
       map['distributionCompletionMS'] as Map<String, dynamic>,
@@ -475,12 +483,15 @@ class CompletionMetrics {
     }
     for (var element
         in map['missingCompletionLocationTables'] as List<dynamic>) {
-      metrics.missingCompletionLocationTables.add(element as String);
+      metrics.missingCompletionLocationTables.add(
+        CompletionLocation.values.byName(element as String),
+      );
     }
     if (map['missingCompletionLocationTableEntries']
         case Map<String, Object?> entries) {
       for (var entry in entries.entries) {
-        metrics.missingCompletionLocationTableEntries[entry.key] = {
+        var location = CompletionLocation.values.byName(entry.key);
+        metrics.missingCompletionLocationTableEntries[location] = {
           for (var kind in entry.value as List<Object?>)
             protocol.ElementKind.values.byName(kind as String),
         };
@@ -623,11 +634,12 @@ class CompletionMetrics {
       'insertionLengthTheoretical': insertionLengthTheoretical.toJson(),
       'missingCompletionLocations': missingCompletionLocations.toList(),
       'missingCompletionLocationTables': missingCompletionLocationTables
+          .map((location) => location.name)
           .toList(),
       'missingCompletionLocationTableEntries':
           missingCompletionLocationTableEntries.map(
             (key, value) =>
-                MapEntry(key, value.map((kind) => kind.name).toList()),
+                MapEntry(key.name, value.map((kind) => kind.name).toList()),
           ),
       'slowestResults': slowestResults
           .map((result) => result.toJson())
@@ -644,20 +656,16 @@ class CompletionMetrics {
   /// If the completion location was requested but missing when computing the
   /// [result], then record where that happened.
   void _recordMissingInformation(MetricsSuggestionListener listener) {
-    var location = listener.missingCompletionLocation;
-    if (location != null) {
+    if (listener.missingCompletionLocation case var location?) {
       missingCompletionLocations.add(location);
+    } else if (listener.missingCompletionLocationTable case var table?) {
+      missingCompletionLocationTables.add(table);
     } else {
-      location = listener.missingCompletionLocationTable;
-      if (location != null) {
-        missingCompletionLocationTables.add(location);
-      } else {
-        for (var entry
-            in listener.missingCompletionLocationTableEntries.entries) {
-          missingCompletionLocationTableEntries
-              .putIfAbsent(entry.key, () => {})
-              .addAll(entry.value);
-        }
+      for (var entry
+          in listener.missingCompletionLocationTableEntries.entries) {
+        missingCompletionLocationTableEntries
+            .putIfAbsent(entry.key, () => {})
+            .addAll(entry.value);
       }
     }
   }
@@ -943,7 +951,6 @@ class CompletionQualityMetricsComputer extends CompletionMetricsComputer {
         offset: expectedCompletion.offset + options.prefixLength,
       );
 
-      var opType = OpType.forCompletion(request.target, request.offset);
       var suggestions = await _computeCompletionSuggestions(
         listener,
         OperationPerformanceImpl('<root>'),
@@ -956,7 +963,7 @@ class CompletionQualityMetricsComputer extends CompletionMetricsComputer {
         request,
         listener,
         expectedCompletion,
-        opType.completionLocation,
+        request.collectorLocation?.name,
         suggestions,
         metrics,
         stopwatch.elapsedMilliseconds,
@@ -1008,18 +1015,24 @@ class CompletionQualityMetricsComputer extends CompletionMetricsComputer {
       var features =
           listener.featureMap[suggestion] ??
           MetricsSuggestionListener.noFeatures;
-      var actualSuggestion = SuggestionData(suggestion, features);
+      var actualSuggestion = SuggestionData.fromSuggestion(
+        suggestion,
+        features,
+      );
       List<SuggestionData>? topSuggestions;
-      Map<int, int>? precedingRelevanceCounts;
+      Map<PreciseRelevance, int>? precedingRelevanceCounts;
       if (options.printWorstResults) {
         var features =
             listener.featureMap[suggestion] ??
             MetricsSuggestionListener.noFeatures;
         topSuggestions = suggestions
             .sublist(0, math.min(10, suggestions.length))
-            .map((suggestion) => SuggestionData(suggestion, features))
+            .map(
+              (suggestion) =>
+                  SuggestionData.fromSuggestion(suggestion, features),
+            )
             .toList();
-        precedingRelevanceCounts = <int, int>{};
+        precedingRelevanceCounts = <PreciseRelevance, int>{};
         for (var i = 0; i < rank - 1; i++) {
           var relevance = suggestions[i].relevanceScore;
           precedingRelevanceCounts[relevance] =
@@ -1311,7 +1324,7 @@ class CompletionQualityMetricsComputer extends CompletionMetricsComputer {
     if (tables.isNotEmpty) {
       print('');
       printHeading(2, 'Missing tables for the following completion locations');
-      for (var table in tables.toList()..sort()) {
+      for (var table in tables.map((table) => table.name).toList()..sort()) {
         print('- $table');
       }
     }
@@ -1325,10 +1338,10 @@ class CompletionQualityMetricsComputer extends CompletionMetricsComputer {
         'locations',
       );
       var entries = tableEntries.entries.toList()
-        ..sort((first, second) => first.key.compareTo(second.key));
+        ..sort((first, second) => first.key.name.compareTo(second.key.name));
       for (var entry in entries) {
         var kinds = entry.value.map((kind) => kind.name).toList()..sort();
-        print('- ${entry.key}: ${kinds.join(', ')}');
+        print('- ${entry.key.name}: ${kinds.join(', ')}');
       }
     }
   }
@@ -1619,12 +1632,11 @@ class CompletionQualityMetricsComputer extends CompletionMetricsComputer {
 
   void _printWorstResults(String title, List<CompletionResult> worstResults) {
     List<String> suggestionRow(int rank, SuggestionData data) {
-      var suggestion = data.suggestion;
       return [
         rank.toString(),
-        suggestion.relevanceScore.toString(),
-        suggestion.completion,
-        suggestion.kind.toString(),
+        data.relevanceScore.toString(),
+        data.completion,
+        data.kind.toString(),
       ];
     }
 
@@ -1648,7 +1660,7 @@ class CompletionQualityMetricsComputer extends CompletionMetricsComputer {
 
       var preceding = result.precedingRelevanceCounts!;
       var precedingRelevances = preceding.keys.toList();
-      precedingRelevances.sort();
+      precedingRelevances.sort((a, b) => a.compareTo(b));
 
       var suggestionsTable = [
         ['Rank', 'Relevance', 'Completion', 'Kind'],
@@ -1735,7 +1747,9 @@ class CompletionResult {
 
   final int elapsedMS;
 
-  final Map<int, int>? precedingRelevanceCounts;
+  final Map<PreciseRelevance, int>? precedingRelevanceCounts;
+
+  final CompletionGroup? _group;
 
   new(
     this.place,
@@ -1745,8 +1759,9 @@ class CompletionResult {
     this.precedingRelevanceCounts,
     this.expectedCompletion,
     this.completionLocation,
-    this.elapsedMS,
-  );
+    this.elapsedMS, [
+    this._group,
+  ]);
 
   /// Return an instance extracted from the decoded JSON [map].
   factory fromJson(Map<String, dynamic> map) {
@@ -1754,18 +1769,19 @@ class CompletionResult {
     var actualSuggestion = SuggestionData.fromJson(
       map['actualSuggestion'] as Map<String, dynamic>,
     );
-    var topSuggestions = (map['topSuggestions'] as List<dynamic>)
-        .map((map) => SuggestionData.fromJson(map as Map<String, dynamic>))
+    var topSuggestions = (map['topSuggestions'] as List<dynamic>?)
+        ?.map((map) => SuggestionData.fromJson(map as Map<String, dynamic>))
         .toList();
     var precedingRelevanceCounts =
-        (map['precedingRelevanceCounts'] as Map<String, dynamic>).map(
-          (key, value) => MapEntry(int.parse(key), value as int),
+        (map['precedingRelevanceCounts'] as Map<String, dynamic>?)?.map(
+          (key, value) => MapEntry(PreciseRelevance.parse(key), value as int),
         );
     var expectedCompletion = ExpectedCompletion.fromJson(
       map['expectedCompletion'] as Map<String, dynamic>,
     );
-    var completionLocation = map['completionLocation'] as String;
+    var completionLocation = map['completionLocation'] as String?;
     var elapsedMS = map['elapsedMS'] as int;
+    var group = CompletionGroup.values[map['group'] as int];
     return CompletionResult(
       place,
       null,
@@ -1775,12 +1791,14 @@ class CompletionResult {
       expectedCompletion,
       completionLocation,
       elapsedMS,
+      group,
     );
   }
 
   /// Return the completion group for the location at which completion was
   /// requested.
   CompletionGroup get group {
+    if (_group != null) return _group;
     var entity = expectedCompletion.syntacticEntity;
     var element = _getElement(entity);
     if (element != null) {
@@ -1850,6 +1868,7 @@ class CompletionResult {
       'expectedCompletion': expectedCompletion.toJson(),
       'completionLocation': completionLocation,
       'elapsedMS': elapsedMS,
+      'group': group.index,
     };
   }
 
@@ -1937,9 +1956,9 @@ class MetricsSuggestionListener implements SuggestionListener {
 
   String? missingCompletionLocation;
 
-  String? missingCompletionLocationTable;
+  CompletionLocation? missingCompletionLocationTable;
 
-  final Map<String, Set<protocol.ElementKind>>
+  final Map<CompletionLocation, Set<protocol.ElementKind>>
   missingCompletionLocationTableEntries = {};
 
   @override
@@ -2006,7 +2025,7 @@ class MetricsSuggestionListener implements SuggestionListener {
   //  contents.
   @override
   void missingElementKindEntryFor(
-    String completionLocation,
+    CompletionLocation completionLocation,
     protocol.ElementKind elementKind,
   ) {
     missingCompletionLocationTableEntries
@@ -2015,7 +2034,7 @@ class MetricsSuggestionListener implements SuggestionListener {
   }
 
   @override
-  void missingElementKindTableFor(String completionLocation) {
+  void missingElementKindTableFor(CompletionLocation completionLocation) {
     missingCompletionLocationTable = completionLocation;
   }
 }
@@ -2026,18 +2045,19 @@ class RelevanceTables {
   final String name;
 
   /// The relevance table used for element kinds.
-  final Map<String, Map<protocol.ElementKind, ProbabilityRange>>
+  final Map<CompletionLocation, Map<protocol.ElementKind, ProbabilityRange>>
   elementKindRelevance;
 
   /// The relevance table used for keywords.
-  final Map<String, Map<String, ProbabilityRange>> keywordRelevance;
+  final Map<CompletionLocation, Map<String, ProbabilityRange>> keywordRelevance;
 
   /// The relevance table used for element kinds in test files.
-  final Map<String, Map<protocol.ElementKind, ProbabilityRange>>
+  final Map<CompletionLocation, Map<protocol.ElementKind, ProbabilityRange>>
   testElementKindRelevance;
 
   /// The relevance table used for keywords in test files.
-  final Map<String, Map<String, ProbabilityRange>> testKeywordRelevance;
+  final Map<CompletionLocation, Map<String, ProbabilityRange>>
+  testKeywordRelevance;
 
   /// Initialize a newly created description of a set of relevance tables.
   new(
@@ -2060,27 +2080,39 @@ class ShadowedCompletion {
 
 /// The information being remembered about an individual suggestion.
 class SuggestionData {
-  /// The suggestion that was produced.
-  CandidateSuggestion suggestion;
+  final String completion;
+  final List<double> features;
+  final protocol.CompletionSuggestionKind? kind;
+  final PreciseRelevance relevanceScore;
 
-  /// The values of the features used to compute the suggestion.
-  List<double> features;
-
-  new(this.suggestion, this.features);
+  new(this.completion, this.features, this.kind, this.relevanceScore);
 
   /// Return an instance extracted from the decoded JSON [map].
   factory fromJson(Map<String, dynamic> map) {
-    throw UnimplementedError();
-    // return SuggestionData(
-    //   CandidateSuggestion.fromJson(map['suggestion'] as Map<String, Object?>),
-    //   (map['features'] as List<dynamic>).cast<double>(),
-    // );
+    return SuggestionData(
+      map['completion'] as String,
+      (map['features'] as List<dynamic>).cast<double>().toList(),
+      switch (map['kind']) {
+        String name => protocol.CompletionSuggestionKind.values.byName(name),
+        _ => null,
+      },
+      PreciseRelevance.parse(map['relevanceScore'] as String),
+    );
   }
+
+  new fromSuggestion(CandidateSuggestion suggestion, this.features)
+    : completion = suggestion.completion,
+      kind = suggestion.kind,
+      relevanceScore = suggestion.relevanceScore;
 
   /// Return a map used to represent this suggestion data in a JSON structure.
   Map<String, dynamic> toJson() {
-    throw UnimplementedError();
-    // return {'suggestion': suggestion.toJson(), 'features': features};
+    return {
+      'completion': completion,
+      'features': features,
+      if (kind case var kind?) 'kind': kind.name,
+      'relevanceScore': relevanceScore.toString(),
+    };
   }
 }
 

@@ -323,6 +323,7 @@ class ScopeAnalyzer extends RecursiveAstVisitor2<void> {
   void visitCommentReference(covariant CommentReferenceImpl node) {
     var first = node.components.first;
     first.scopeLookupResult = nameScope.lookup(first.name.lexeme);
+    node.visitChildren2(this);
   }
 
   @override
@@ -814,7 +815,7 @@ class ScopeAnalyzer extends RecursiveAstVisitor2<void> {
                 .at(typeArguments),
           );
         }
-        var expression = ConstructorInvocationImpl(
+        var expression = TypeQualifiedConstructorInvocationImpl(
           keyword: null,
           constructorReference: ConstructorReference2Impl(
             typeReference: typeReference,
@@ -1908,7 +1909,7 @@ class ScopeAnalyzer extends RecursiveAstVisitor2<void> {
                 .at(typeArguments),
           );
         }
-        var expression = ConstructorInvocationImpl(
+        var expression = TypeQualifiedConstructorInvocationImpl(
           keyword: null,
           constructorReference: ConstructorReference2Impl(
             typeReference: ConstructorTypeReferenceImpl(
@@ -2004,7 +2005,7 @@ class ScopeAnalyzer extends RecursiveAstVisitor2<void> {
     ExpressionImpl expression;
     if (element.unaliasedInterface != null) {
       // `C()` and `C<T>()` invoke the unnamed constructor.
-      expression = ConstructorInvocationImpl(
+      expression = TypeQualifiedConstructorInvocationImpl(
         keyword: null,
         constructorReference: ConstructorReference2Impl(
           typeReference: ConstructorTypeReferenceImpl(

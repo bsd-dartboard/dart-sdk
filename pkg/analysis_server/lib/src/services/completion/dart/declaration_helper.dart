@@ -191,7 +191,7 @@ class DeclarationHelper {
     );
     _addConstructors(library, importData);
     if (!skipImports) {
-      _addImportedConstructors(library);
+      _addImportedConstructors(request.libraryFragment);
       _recordOperation(ConstructorsOperation(declarationHelper: this));
     }
   }
@@ -234,7 +234,7 @@ class DeclarationHelper {
 
   /// Add suggestions for declarations through [prefixElement].
   void addDeclarationsThroughImportPrefix(PrefixElement prefixElement) {
-    for (var importElement in prefixElement.imports) {
+    for (var importElement in prefixElement.scopeImports) {
       var importedLibrary = importElement.importedLibrary;
       if (importedLibrary == null) {
         continue;
@@ -351,8 +351,10 @@ class DeclarationHelper {
   }
 
   void addImportPrefixes() {
-    var library = request.libraryElement;
-    for (var element in library.firstFragment.libraryImports) {
+    var libraryImports = request.libraryFragment.withEnclosing2.expand(
+      (fragment) => fragment.libraryImports,
+    );
+    for (var element in libraryImports) {
       var importPrefix = element.prefix;
       if (importPrefix == null) {
         continue;
@@ -805,6 +807,7 @@ class DeclarationHelper {
     required LibraryElement library,
     required Namespace namespace,
     required String? prefix,
+    bool Function(Element element)? isShadowed,
   }) {
     var importData = ImportData(
       libraryUri: library.uri,
@@ -812,6 +815,9 @@ class DeclarationHelper {
       isNotImported: false,
     );
     for (var element in namespace.definedNames2.values) {
+      if (isShadowed != null && isShadowed(element)) {
+        continue;
+      }
       if (!visibilityTracker.isVisible(
         element: element,
         importData: importData,
@@ -1018,17 +1024,35 @@ class DeclarationHelper {
   }
 
   /// Adds suggestions for any constructors that are imported into the
-  /// [library].
-  void _addImportedConstructors(LibraryElement library) {
-    for (var importElement in library.firstFragment.libraryImports) {
+  /// [libraryFragment] or the fragments enclosing it.
+  void _addImportedConstructors(LibraryFragment libraryFragment) {
+    var libraryImports = libraryFragment.withEnclosing2.expand(
+      (fragment) => fragment.libraryImports,
+    );
+    var scope = libraryFragment.scope;
+    for (var importElement in libraryImports) {
       var importedLibrary = importElement.importedLibrary;
-      if (importedLibrary != null) {
-        _addConstructorsImportedFrom(
-          library: importedLibrary,
-          namespace: importElement.namespace,
-          prefix: importElement.prefix?.element.name,
-        );
+      if (importedLibrary == null) {
+        continue;
       }
+      var prefix = importElement.prefix?.element;
+      if (prefix != null) {
+        // A part's own prefix or declaration can shadow the prefix of an
+        // import in an enclosing fragment.
+        var visible = scope.lookup(prefix.name!).getter;
+        if (visible is! PrefixElement ||
+            !visible.scopeImports.contains(importElement)) {
+          continue;
+        }
+      }
+      _addConstructorsImportedFrom(
+        library: importedLibrary,
+        namespace: importElement.namespace,
+        prefix: prefix?.name,
+        isShadowed: prefix == null
+            ? (element) => scope.lookup(element.name!).getter != element
+            : null,
+      );
     }
   }
 
@@ -2388,10 +2412,12 @@ class DeclarationHelper {
       if (_isWildcard(element.name)) return;
       var matcherScore = state.matcher.score(element.displayName);
       if (matcherScore != -1) {
+        var distance = _variableDistance++;
         if (_matchesContextType(element) && !preferNonInvocation) {
           var suggestion = LocalFunctionSuggestion(
             kind: .IDENTIFIER,
             element: element,
+            distance: distance,
             matcherScore: matcherScore,
           );
           collector.addSuggestion(suggestion);
@@ -2399,6 +2425,7 @@ class DeclarationHelper {
         var suggestion = LocalFunctionSuggestion(
           kind: _executableSuggestionKind,
           element: element,
+          distance: distance,
           matcherScore: matcherScore,
         );
         collector.addSuggestion(suggestion);

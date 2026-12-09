@@ -702,11 +702,14 @@ mixin TypeAnalyzer<
             requiredType: staticType,
           );
     }
-    int startOffset = patternStartOffset(node);
+    // The flow analysis calls below use the end offset of the pattern, since
+    // they happen after the declared type (which may contain expressions, in
+    // annotations) is visited.
+    int offset = patternEndOffset(node);
     flow.promoteForPattern(
       matchedType: matchedValueType,
       knownType: staticType,
-      offset: startOffset,
+      offset: offset,
     );
     // The promotion may have made the matched type even more specific than
     // either `matchedType` or `staticType`, so fetch it again and use that
@@ -722,15 +725,11 @@ mixin TypeAnalyzer<
               isFinal: context.isFinal || operations.isVariableFinal(variable),
               isLate: false,
               isImplicitlyTyped: isImplicitlyTyped,
-              offset: startOffset,
+              offset: offset,
             );
     setVariableType(variable, staticType);
     (context.componentVariables[variableName] ??= []).add(variable);
-    flow.assignMatchedPatternVariable(
-      variable,
-      promotionKey,
-      offset: startOffset,
-    );
+    flow.assignMatchedPatternVariable(variable, promotionKey, offset: offset);
     return new DeclaredVariablePatternResult(
       staticType: staticType,
       patternTypeMismatchInIrrefutableContextError:
@@ -1922,12 +1921,16 @@ mixin TypeAnalyzer<
   /// Note, however, that the caller is responsible for reporting an error if
   /// the static type of [expression] is potentially nullable. It should do so
   /// in [handle_patternForIn_afterExpression].
+  ///
+  /// [variables] maps the name of each variable declared by [pattern] to the
+  /// variable itself; see [analyzePatternVariableDeclaration].
   PatternForInResult<Error> analyzePatternForIn({
     required Node node,
     required bool hasAwait,
     required Pattern pattern,
     required Expression expression,
     required void Function() dispatchBody,
+    required Map<String, Variable> variables,
     int beforePatternOffset = 0,
     int beforeExpressionOffset = 0,
     int bodyBeginOffset = 0,
@@ -1989,6 +1992,13 @@ mixin TypeAnalyzer<
       ),
       pattern,
     );
+    _finishJoinedPatternVariables(
+      variables,
+      componentVariables,
+      patternVariablePromotionKeys,
+      location: JoinedPatternVariableLocation.singlePattern,
+      offset: patternEndOffset(pattern),
+    );
     // Stack: (Expression, Pattern)
 
     flow.patternForIn_bodyBegin(node, offset: bodyBeginOffset);
@@ -2030,11 +2040,19 @@ mixin TypeAnalyzer<
   /// choice.
   ///
   /// Stack effect: pushes (Expression, Pattern).
+  ///
+  /// [variables] maps the name of each variable declared by [pattern] to the
+  /// variable itself; see [_finishJoinedPatternVariables]. In valid code,
+  /// every such variable is a component variable (a variable declared by a
+  /// variable pattern), so the map's contents don't matter. They only matter
+  /// in error recovery, for a client (such as the CFE) that creates a joint
+  /// variable for an invalid logical-or pattern.
   PatternVariableDeclarationAnalysisResult analyzePatternVariableDeclaration(
     Node node,
     Pattern pattern,
     Expression initializer, {
     required bool isFinal,
+    required Map<String, Variable> variables,
     int beforePatternOffset = 0,
     int beforeInitializerOffset = 0,
     int endOffset = 0,
@@ -2071,7 +2089,7 @@ mixin TypeAnalyzer<
       pattern,
     );
     _finishJoinedPatternVariables(
-      {},
+      variables,
       componentVariables,
       patternVariablePromotionKeys,
       location: JoinedPatternVariableLocation.singlePattern,
@@ -3607,6 +3625,15 @@ class TypeAnalyzerOptions {
 
   final bool promotionChainIntersectionJoinEnabled;
 
+  /// Indicates whether the `closure-creation-order` experiment is enabled
+  /// (https://github.com/dart-lang/language/issues/1536). When enabled, entry
+  /// to a closure, local function, or late variable initializer only demotes
+  /// variables that might be written after it is created, rather than all
+  /// variables written anywhere in the enclosing function. The same applies
+  /// at suspension points (`await` or `yield`) inside a closure or local
+  /// function.
+  final bool closureCreationOrderEnabled;
+
   new({
     required this.patternsEnabled,
     required this.inferenceUpdate3Enabled,
@@ -3616,5 +3643,6 @@ class TypeAnalyzerOptions {
     required this.thisPromotionEnabled,
     required this.soundFlowAnalysisEnabled,
     required this.promotionChainIntersectionJoinEnabled,
+    required this.closureCreationOrderEnabled,
   });
 }

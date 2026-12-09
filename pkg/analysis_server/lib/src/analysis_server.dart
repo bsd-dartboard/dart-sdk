@@ -389,6 +389,10 @@ abstract class AnalysisServer {
       sessionListener,
       enableBlazeWatcher: enableBlazeWatcher,
       withFineDependencies: options.withFineDependencies,
+      // The search index is only used by the search domain (and IDE-only
+      // assists). When the search feature is disabled (e.g. `dart analyze`),
+      // skip building the index entirely.
+      enableIndex: options.featureSet.search,
     );
 
     _dartFixPrompt =
@@ -674,73 +678,83 @@ abstract class AnalysisServer {
   }
 
   /// Fetches the configuration from the client (if supported) and updates
-  /// [lspClientConfiguration] with it.
+  /// [lspClientConfiguration] with it, refreshing analysis roots or re-analyzing
+  /// if required by the updated configuration.
   ///
   /// Configuration is requested for the whole workspace and additionally for
   /// each of [configurationWorkspaceFolders].
-  Future<void> fetchClientConfiguration(String reason) async {
-    if (!(editorClientCapabilities?.configuration ?? false)) {
-      return;
+  ///
+  /// If [forceRefreshRoots] is `true`, [refreshAnalysisRoots] will be called
+  /// even if client configuration is unsupported, invalid, or did not change
+  /// any root-affecting settings.
+  Future<void> fetchClientConfiguration(
+    String reason, {
+    bool forceRefreshRoots = false,
+  }) async {
+    var shouldRefreshRoots = forceRefreshRoots;
+    var shouldReanalyze = false;
+
+    if (editorClientCapabilities?.configuration ?? false) {
+      // Take a copy of workspace folders because we need to match up the
+      // responses to the request by index and it's possible the folders will
+      // change after we sent the request but before we get the response.
+      var folders = configurationWorkspaceFolders.toList();
+
+      // Fetch all configuration we care about from the client. This is just
+      // "dart" for now, but in future this may be extended to include
+      // others (for example "flutter").
+      var response = await sendLspRequest(
+        lsp.Method.workspace_configuration,
+        lsp.ConfigurationParams(
+          items: [
+            // Dart settings for each workspace folder.
+            for (var folder in folders)
+              lsp.ConfigurationItem(
+                scopeUri: uriConverter.toClientUri(folder),
+                section: 'dart',
+              ),
+            // Global Dart settings. This comes last to simplify matching up the
+            // indexes in the results (folder[i] is the i'th item).
+            lsp.ConfigurationItem(section: 'dart'),
+          ],
+        ),
+      );
+
+      var result = response.result;
+
+      // Expect the result to be a list with 1 + folders.length items to
+      // match the request above, and each should be a standard map of settings.
+      // If the above code is extended to support multiple sets of config
+      // this will need tweaking to handle the item for each section.
+      if (result != null &&
+          result is List<Object?> &&
+          result.length == 1 + folders.length) {
+        // Config is stored as a map keyed by the workspace folder, and a key of
+        // null for the global config
+        var workspaceFolderConfig = {
+          for (var i = 0; i < folders.length; i++)
+            folders[i]: result[i] as Map<String, Object?>? ?? {},
+        };
+        var newGlobalConfig = result.last as Map<String, Object?>? ?? {};
+
+        var oldGlobalConfig = lspClientConfiguration.global;
+        lspClientConfiguration.replace(newGlobalConfig, workspaceFolderConfig);
+
+        shouldRefreshRoots |= lspClientConfiguration.affectsAnalysisRoots(
+          oldGlobalConfig,
+        );
+        shouldReanalyze = lspClientConfiguration.affectsAnalysisResults(
+          oldGlobalConfig,
+        );
+      }
     }
 
-    // Take a copy of workspace folders because we need to match up the
-    // responses to the request by index and it's possible the folders will
-    // change after we sent the request but before we get the response.
-    var folders = configurationWorkspaceFolders.toList();
-
-    // Fetch all configuration we care about from the client. This is just
-    // "dart" for now, but in future this may be extended to include
-    // others (for example "flutter").
-    var response = await sendLspRequest(
-      lsp.Method.workspace_configuration,
-      lsp.ConfigurationParams(
-        items: [
-          // Dart settings for each workspace folder.
-          for (var folder in folders)
-            lsp.ConfigurationItem(
-              scopeUri: uriConverter.toClientUri(folder),
-              section: 'dart',
-            ),
-          // Global Dart settings. This comes last to simplify matching up the
-          // indexes in the results (folder[i] is the i'th item).
-          lsp.ConfigurationItem(section: 'dart'),
-        ],
-      ),
-    );
-
-    var result = response.result;
-
-    // Expect the result to be a list with 1 + folders.length items to
-    // match the request above, and each should be a standard map of settings.
-    // If the above code is extended to support multiple sets of config
-    // this will need tweaking to handle the item for each section.
-    if (result != null &&
-        result is List<Object?> &&
-        result.length == 1 + folders.length) {
-      // Config is stored as a map keyed by the workspace folder, and a key of
-      // null for the global config
-      var workspaceFolderConfig = {
-        for (var i = 0; i < folders.length; i++)
-          folders[i]: result[i] as Map<String, Object?>? ?? {},
-      };
-      var newGlobalConfig = result.last as Map<String, Object?>? ?? {};
-
-      var oldGlobalConfig = lspClientConfiguration.global;
-      lspClientConfiguration.replace(newGlobalConfig, workspaceFolderConfig);
-
-      // Refreshing the analysis roots also re-analyzes, so only one of these is
-      // needed. Where [refreshAnalysisRoots] does nothing the settings that
-      // affect the roots (such as excluded folders) have no effect either, so
-      // skipping the re-analysis only matters for a change that affects both.
-      if (lspClientConfiguration.affectsAnalysisRoots(oldGlobalConfig)) {
-        await refreshAnalysisRoots(reason);
-      } else if (lspClientConfiguration.affectsAnalysisResults(
-        oldGlobalConfig,
-      )) {
-        // Some settings affect analysis results and require re-analysis
-        // (such as showTodos).
-        await reanalyze(reason);
-      }
+    if (shouldRefreshRoots) {
+      await refreshAnalysisRoots(reason, forceRebuild: shouldReanalyze);
+    } else if (shouldReanalyze) {
+      // Some settings affect analysis results and require re-analysis
+      // (such as showTodos).
+      await reanalyze(reason);
     }
   }
 
@@ -1071,9 +1085,17 @@ abstract class AnalysisServer {
   ///
   /// Analysis roots are only computed from client configuration by the LSP
   /// server. Other clients set their roots explicitly (for the legacy protocol
-  /// with `analysis.setAnalysisRoots`) so there is nothing to do here.
+  /// with `analysis.setAnalysisRoots`), so if [forceRebuild] is `true` this
+  /// triggers [reanalyze] instead.
   @protected
-  Future<void> refreshAnalysisRoots(String reason) async {}
+  Future<void> refreshAnalysisRoots(
+    String reason, {
+    bool forceRebuild = false,
+  }) async {
+    if (forceRebuild) {
+      await reanalyze(reason);
+    }
+  }
 
   /// Report analytics data related to the number and size of files that were
   /// analyzed.
@@ -1123,11 +1145,16 @@ abstract class AnalysisServer {
         }
       }
       var fileSystemState = driver.fsState;
-      // Capture the known files before the loop to prevent a concurrent
-      // modification exception. The reason for the exception is unknown.
+      // Computing a library cycle can create file states; not expected for
+      // immediate files, but capture the known files to be safe.
       var knownFiles = fileSystemState.knownFiles.toList();
+      // Immediate files are the files added to the driver. Analysis has
+      // computed the library cycles of their libraries. Other known files,
+      // for example doc imports, might have no library cycle yet, and
+      // computing one would read the files that it imports.
+      var addedFiles = driver.addedFiles;
       for (var fileState in knownFiles) {
-        var isImmediate = fileState.path.startsWith(rootPath);
+        var isImmediate = addedFiles.contains(fileState.path);
         if (isImmediate) {
           immediateFileCount++;
           immediateFileLineCount += fileState.lineInfo.lineCount;
